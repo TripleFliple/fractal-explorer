@@ -295,7 +295,7 @@ vec4 fetch(sampler2D m,vec2 u){ivec2 N=textureSize(m,0)-1;vec2 x=u*vec2(N+1)-.5,
  vec4 p=texelFetch(m,clamp(a,ivec2(0),N),0),q=texelFetch(m,clamp(a+ivec2(1,0),ivec2(0),N),0),r=texelFetch(m,clamp(a+ivec2(0,1),ivec2(0),N),0),s=texelFetch(m,clamp(a+1,ivec2(0),N),0);
  return vec4(mix(mix(p.xy+p.zw,q.xy+q.zw,f.x),mix(r.xy+r.zw,s.xy+s.zw,f.x),f.y),0,1);}
 `;
-const HEIGHT=VP+FETCH+`uniform sampler2D tM,tP;uniform usampler2D tS;uniform float uHill,uRug,uSig,uLev,uRound,uLift,uBase,uFine,uOx[16],uOy[16];uniform vec2 uCr,uPo;
+const HEIGHT=VP+FETCH+`uniform sampler2D tR;uniform vec2 uKs;uniform sampler2D tM,tP;uniform usampler2D tS;uniform float uHill,uRug,uSig,uLev,uRound,uLift,uBase,uFine,uOx[16],uOy[16];uniform vec2 uCr,uPo;
 // smooth (cubic) reading of the wider map, so that enlarging it leaves no creases
 vec2 soft(vec2 u){ivec2 N=textureSize(tP,0)-1;vec2 x=u*vec2(N+1)-.5,i=floor(x),f=x-i,g=1.-f;ivec2 o=ivec2(i)-1;vec2 v=vec2(0);
  mat4x2 k=mat4x2(g*g*g/6.,(4.-6.*f*f+3.*f*f*f)/6.,(4.-6.*g*g+3.*g*g*g)/6.,f*f*f/6.);
@@ -321,6 +321,11 @@ void main(){ivec2 p=ivec2(gl_FragCoord.xy);vec2 w=gl_FragCoord.xy/uRes*2.-1.;flo
   M+=max(0.,1.-W)*.42;M=smoothstep(.12,.88,M);h=uHill*8.*d*b*(.14+.95*mix(.4,M,uRug));}
  else h=1.17*d*b;
  h-=uBase;if(uLev>.5){float k=smoothstep(14.,30.,d);if(k>=1.)h=inland(w);else if(k>0.)h=mix(h,inland(w),k);}
+ // A river cuts its valley: right beside it the land may differ from the water level by very little, farther out by more and more.
+ if(uKs.x>0.&&d>0.){vec2 u=gl_FragCoord.xy/uRes*512.-.5,i=floor(u),f=u-i;ivec2 a=ivec2(i),N=ivec2(511);
+  vec4 A=texelFetch(tR,clamp(a,ivec2(0),N),0),B=texelFetch(tR,clamp(a+ivec2(1,0),ivec2(0),N),0),C=texelFetch(tR,clamp(a+ivec2(0,1),ivec2(0),N),0),E=texelFetch(tR,clamp(a+1,ivec2(0),N),0);
+  // the highest and the lowest that all rivers near this point allow
+  vec2 q=mix(mix(vec2(A.x+A.y,A.z+A.w),vec2(B.x+B.y,B.z+B.w),f.x),mix(vec2(C.x+C.y,C.z+C.w),vec2(E.x+E.y,E.z+E.w),f.x),f.y);q.y=min(q.y,q.x);float l=max(.5*(q.x-q.y),1e-4/uKs.x),m=.5*(q.x+q.y),e=h-m;h=m+e/sqrt(1.+e*e/(l*l));}
  h=clamp(h,-6e4,6e4);vec2 v=vec2(h,d),k=exp2(floor(log2(max(abs(v),1e-4)))-8.),c=floor(v/k)*k;O=vec4(c,v-c);}`;
 const LAND=VP+`
 // heights and distances are stored in two parts, coarse and fine
@@ -341,6 +346,15 @@ float texel(vec2 p){if(rim(p)>.9)return 2./uN;vec2 q=p*.25+uNest.xy;if(uNest2.z<
 vec4 T(vec2 p){if(uNest.z<.5)return TB(tH,p);float k=inside(p);if(k>=1.)return look(tH,p*.5+.5,0.);
  vec2 q=p*.25+uNest.xy;vec4 a;if(uNest2.z<.5)a=TB(tG,q);else{float j=rim(q);a=j<1.?G2(q*.25+uNest2.xy)*4.-vec4(uLift.y,0,0,0):vec4(0);if(j>0.)a=mix(a,look(tG,q*.5+.5,0.),j);}
  a.xy=a.xy*4.-vec2(uLift.x,0);return k>0.?mix(a,look(tH,p*.5+.5,0.),k):a;}
+/* Real-world scale. uW.x: how many world units (85 m) one unit of this map spans, 0 without a scale. y: how wooded, uAb: where the middle of this map lies in the world. */
+uniform vec3 uW;uniform vec2 uAb;uniform sampler2D tR,tR1,tR2,tR3,tR4;
+float zd(float t){return clamp(log2(1.+t*200.)*.0714,0.,.9999);}
+float woods(vec2 a){if(uW.y<=0.)return 0.;float f=vp(a*.06,51.)*.5+vp(a*.19+7.,52.)*.3+vp(a*.55+3.,53.)*.2+(vp(a*.0045+5.,54.)-.5)*.34+(vp(a*.0011+9.,55.)-.5)*.2,k=mix(.70,.2,uW.y);return smoothstep(k,k+.13,f);}
+// how well trees grow here: not on the beach, on cliffs or on the high tops
+float fertile(vec4 v,float ny){float al=(v.x*uSig+uBase)/max(uHill,.02);return smoothstep(.03,.08,(v.x-uSea)*uW.x)*smoothstep(.12,.4,v.y*uW.x)*smoothstep(.6,.78,ny)*smoothstep(1.5,1.,al);}
+// distance to the bank of the nearest river (below 0 in the water), and half its width
+vec2 river(vec2 p){if(uW.z<=0.)return vec2(99,0);if(uNest.z<.5||max(abs(p.x),abs(p.y))<.97)return textureLod(tR,p*.5+.5,0.).xw;p=p*.25+uNest.xy;if(uNest2.z<.5||max(abs(p.x),abs(p.y))<.97)return textureLod(tR1,p*.5+.5,0.).xw*vec2(4,1);
+ p=p*.25+uNest2.xy;if(uNest3.z<.5||max(abs(p.x),abs(p.y))<.97)return textureLod(tR2,p*.5+.5,0.).xw*vec2(16,1);p=p*.25+uNest3.xy;if(uNest3.z<1.5||max(abs(p.x),abs(p.y))<.97)return textureLod(tR3,p*.5+.5,0.).xw*vec2(64,1);return textureLod(tR4,(p*.25+uNest4)*.5+.5,0.).xw*vec2(256,1);}
 // Surface patterns are pinned to the map too. As you descend, each one hands over to a copy four times finer.
 float fw=0.;// how much ground one pixel covers. Patterns finer than that melt into their average instead of flickering.
 // On steep faces they are laid from the side, by height, or they would smear down the slope.
@@ -357,7 +371,7 @@ vec3 sky(vec3 d){float y=max(d.y,0.);vec3 c=mix(cFog,cSky,1.-exp(-y*4.5));float 
  if(uCloud>0.&&d.y>.01){vec2 q=d.xz/(d.y+.12)*1.4;float f=smoothstep(1.02-uCloud*.75,1.25-uCloud*.6,fb(q+3.)*1.6);c=mix(c,mix(cFog,cSun,.35)*(.75+.3*fb(q*2.+8.)),f*smoothstep(.01,.22,d.y)*.85);}return c;}
 float march(vec3 ro,vec3 rd,float t,float far,int n){float top=uTop,lt=t;
  if(ro.y>top){if(rd.y>=0.)return -1.;t=max(t,(top-ro.y)/rd.y);}
- for(int i=0;i<n;i++){vec3 p=ro+rd*t;if(rd.y>0.&&p.y>top||t>far)return -1.;float h=above(p,px*t*2.);if(h<px*t*.4){float a=lt,b=t;for(int j=0;j<6;j++){float m=.5*(a+b);vec3 q=ro+rd*m;if(q.y<H(q.xz))b=m;else a=m;}return b;}lt=t;t+=max(h*.42,px*t*.8+.0002+uFoot*.011*t);}return -1.;}
+ for(int i=0;i<n;i++){vec3 p=ro+rd*t;if(rd.y>0.&&p.y>top||t>far)return -1.;float h=above(p,px*t*2.);if(h<px*t*.4){float a=lt,b=t;for(int j=0;j<6;j++){float m=.5*(a+b);vec3 q=ro+rd*m;if(q.y<H(q.xz))b=m;else a=m;}return b;}lt=t;t+=max(h*.42,px*t*.8+.0002+(uW.x>0.?.009:uFoot*.011)*t);}return -1.;}
 vec3 ground(vec3 p,vec3 rd,float t){fw=px*t;vec4 v=T(p.xz);float tx=uNest.z>.5?texel(p.xz):2./uN,e=max(tx,px*t);float hx=H(p.xz+vec2(e,0))-H(p.xz-vec2(e,0)),hz=H(p.xz+vec2(0,e))-H(p.xz-vec2(0,e));
  vec3 n=normalize(vec3(-hx,2.*e,-hz));side=vec3(smoothstep(.72,.5,n.y),smoothstep(-.25,.25,(abs(n.x)-abs(n.z))/max(abs(n.x)+abs(n.z),1e-4)),0);sideP=p;float dt=smoothstep(.004,.0006,px*t*Q);vec2 P=p.xz;
  float g=tn(P,256.,0.)*.6+tn(P,800.,2.)*.4;n=normalize(n+dt*.55*vec3(tn(P,448.,5.)-.5,0,tn(P,448.,9.)-.5));
@@ -368,6 +382,11 @@ vec3 ground(vec3 p,vec3 rd,float t){fw=px*t;vec4 v=T(p.xz);float tx=uNest.z>.5?t
   c=mix(cLow,cHigh,smoothstep(.36,.66,f2*.6+f1*.5));
   float open=smoothstep(.5,.75,tf(P,16.));c=mix(c,cSand,smoothstep(.60,.64+.1*uFoot,f2*.62+f3*.3+open*.24-.06-.05*uFoot)*(1.-.6*uFoot));
   float edge=1.-smoothstep(.006,.022,v.y*Qs+(f2-.5)*.02);c=mix(c,mix(cRock,cSand,smoothstep(.45,.8,f3*.6+tn(P,1152.,3.)*.4)*.7)*(.8+.4*tn(P,2400.,6.)),edge);n=normalize(n+vec3(f2-.5,0,f3-.5)*(.25+edge*.7));}
+ // Woods seen from afar: a dark, lumpy canopy. Close by, where every tree is drawn, only the shady ground below them.
+ float wet=0.,bank=99.;if(uW.x>0.){vec2 a=uAb+p.xz*uW.x;float w=woods(a)*fertile(v,n.y),near_=smoothstep(40.,8.,t*uW.x),k=smoothstep(.008,.06,fw*uW.x);
+  vec3 cano=mix(cHigh,cLow,.12+.3*tn(P,300.,31.))*(.62+.5*tn(P,900.,32.));c=mix(c,cano,w*mix(.85,.5,near_));if(near_<1.)n=normalize(n+w*(1.-near_)*.5*vec3(tn(P,700.,33.)-.5,0,tn(P,700.,34.)-.5));
+  vec2 q=river(P);float hw=q.y/uW.x,x=q.x-max(.7*fw-hw,0.);bank=q.x*uW.x;wet=smoothstep(.5*fw+1e-5,-.5*fw,x)*smoothstep(.06,.24,hw/fw)*smoothstep(.12,.38,n.y);
+  c=mix(c,mix(cSand,cRock,.45+.4*g),smoothstep(.06,.0,bank+(g-.5)*.07)*(1.-k)*(1.-side.x));}
  c*=.68+.6*mix(.5,g,.3+.7*dt);
  if(side.x>0.){float a=tn(P,20.,21.),b=tn(P,60.,22.),k=tn(P,180.,23.);c*=mix(1.,.45+1.1*(a*.45+b*.33+k*.22),side.x);n=normalize(n+side.x*.45*vec3(b-.5,k-.5,a-.5));}
  if(uFoot>0.){float a=tn(P,1600.,12.),b=tn(P,3200.,13.),d=tf(P,8.);c*=(.62+.45*a+.35*b)*mix(vec3(1.12,1.04,.8),vec3(.9,1.02,.95),d)*1.12;n=normalize(n+.35*vec3(a-.5,0,b-.5));}
@@ -375,15 +394,19 @@ vec3 ground(vec3 p,vec3 rd,float t){fw=px*t;vec4 v=T(p.xz);float tx=uNest.z>.5?t
  if(nl>0.){float tt=(.002/Q+px*t)*(.6+.9*h1(gl_FragCoord.xy+uSeed*7.3));vec3 p0=p+normalize(vec3(-hx,2.*e,-hz))*(.6*tx+px*t);for(int i=0;i<54;i++){vec3 s=p0+uSun*tt;float h=above(s,tt*.08);sh=min(sh,.5+16.*h/tt);if(sh<0.||s.y>uTop||tt>16.)break;tt+=clamp(h*.6,.002/Q+tt*.06,.01/Q+tt*.17);}sh=smoothstep(0.,1.,sh);}
  float ao=clamp(.72+(v.x-look(tH,p.xz*.5+.5,5.).x)*7./max(uHill*8.,.6),.25,1.);
  if(uNest.z>.5)ao=mix(.8,ao,inside(p.xz));
- return c*(cSun*nl*sh*2.1+ao*(mix(cSky,cFog,.4)*(.45+.35*n.y)));}
-void main(){px=2./(1.5*uRes.y);Q=exp2(2.*uPhi-1.);
+ vec3 lit=c*(cSun*nl*sh*2.1+ao*(mix(cSky,cFog,.4)*(.45+.35*n.y)));
+ if(wet>0.){vec2 g2=wave(P,220.,0.)+.6*wave(P,700.,1.);vec3 m=normalize(vec3(g2.x*.16*dt,1,g2.y*.16*dt)),r=reflect(rd,m);r.y=abs(r.y);float fr=.03+.97*pow(1.-max(dot(m,-rd),0.),5.);
+  vec3 b=mix(mix(cDeep,cShal,.3),mix(cSand,cShal,.5),smoothstep(-.05,0.,bank)*.6)*(cSun*sh*max(uSun.y,.1)*1.1+cSky*.4);vec3 w=mix(b,sky(r),fr*.85)+cSun*sh*pow(max(dot(r,uSun),0.),200.)*1.5;
+  w=mix(w,(cSun*sh*.9+cSky*.5)*(.25+.5*tn(P,900.,41.)),smoothstep(.1,.6,side.x)*.35);lit=mix(lit,w,wet);}
+ return lit;}
+void main(){gl_FragDepth=1.;px=2./(1.5*uRes.y);Q=exp2(2.*uPhi-1.);
  if(uProbe>0.){int i=int(gl_FragCoord.x);vec3 o=i==0?vec3(0):uF+(i==1?uR:i==2?-uR:i==3?uU:-uU)*.8;vec3 q=uE+o*uProbe*3.;float d=max(q.y-max(H(q.xz),uSea),1e-6);if(i>=5){float a=float(i-6)*.7853982;d=max(abs(T(uE.xz+uProbe*(i==5?vec2(0):vec2(cos(a),sin(a)))).y),1e-6);}float v=clamp((log2(d)+20.)/32.,0.,1.)*255.;O=vec4(floor(v)/255.,fract(v),0,1);return;}
   // the ground as drawn, packed into bytes so that JavaScript can read it and keep you above it
  if(uPick.z<0.){uint b=floatBitsToUint(H(gl_FragCoord.xy/uRes*2.-1.));O=vec4(b&255u,(b>>8)&255u,(b>>16)&255u,b>>24)/255.;return;}
  // a tap: how far away is the land under the finger? (-1 sky, -2 water)
  if(uPick.z>0.){vec3 d=normalize(uF*1.5+uR*uPick.x+uU*uPick.y);float t=march(uE,d,.0005,30.,400),w=d.y<0.?(uSea-uE.y)/d.y:-1.;if(w>0.&&(t<0.||w<t))t=w<30.?-2.:-1.;uint b=floatBitsToUint(t);O=vec4(b&255u,(b>>8)&255u,(b>>16)&255u,b>>24)/255.;return;}
  vec2 u=(2.*(gl_FragCoord.xy+uJit)-uRes)/uRes.y;vec3 rd=normalize(uF*1.5+uR*u.x+uU*u.y);
- float far=min(uFade*3.2,uFoot>0.?45.:30.);float t=march(uE,rd,.0005,far,240),tw=rd.y<0.?(uSea-uE.y)/rd.y:-1.;vec3 c;
+ float far=min(uFade*3.2,uW.x>0.?80.:uFoot>0.?45.:30.);float t=march(uE,rd,.0005,far,240),tw=rd.y<0.?(uSea-uE.y)/rd.y:-1.;vec3 c;
  if(tw>0.&&(t<0.||tw<t)){vec3 p=uE+rd*tw;fw=px*tw;float fl=exp(-tw*Q*1.1);vec2 P=p.xz,g=wave(P,96.,0.)+.6*wave(P,272.,1.);
   vec3 n=normalize(vec3(g.x*.34*fl,1,g.y*.34*fl));vec4 v=T(P);float dep=max(uSea-v.x,0.)*Q;
   if(uSat>0.){float k=tn(P,416.,8.),k2=tn(P,384.,5.);n=normalize(n+vec3(k-.5,0,k2-.5)*.13);}
@@ -395,7 +418,88 @@ void main(){px=2./(1.5*uRes.y);Q=exp2(2.*uPhi-1.);
   float fo=smoothstep(.0045,.0,dep-.0025*tn(P,208.,3.))*(.5+.5*tn(P,416.,1.));w=mix(w,lit*.85,fo*mix(.75,.3,uSat));
   c=mix(cFog,w,exp(-pow(tw/uFade,1.4)));
  }else if(t>0.){float k=exp(-pow(t/uFade,1.4));c=ground(uE+rd*t,rd,t);c=mix(k<.98&&rd.y>0.?sky(rd):cFog,c,k);}else c=sky(rd);
- if(any(isnan(c)))c=cFog;O=vec4(c,1);}`;
+ gl_FragDepth=tw>0.&&(t<0.||tw<t)?zd(tw):t>0.?zd(t):1.;if(any(isnan(c)))c=cFog;O=vec4(c,1);}`;
+/* ---------- things that stand on the land: flat cards, placed by the graphics chip ---------- */
+// The land shader's own reading of the ground, so that every tree stands exactly on the land you see.
+const HAZE=()=>LAND.slice(LAND.indexOf('float fb(vec2'),LAND.indexOf('float march('))+'vec3 haze(vec3 d){return d.y>0.?sky(d):cFog;}';
+const CARDV=()=>HEAD.replace('out vec4 O;','')+LAND.slice(0,LAND.indexOf('// Surface patterns'))+HAZE()+`out vec3 vF;
+float H(vec2 p){return T(p).x;}
+layout(location=0) in vec3 aC;layout(location=1) in vec2 aO;uniform float uCell,uLay,uShade,uReach,uBio,uPx;
+out vec2 vU;out vec2 vL;flat out vec4 vA;flat out vec3 vT;flat out float vFar;flat out vec3 vX,vY,vZ;out float vD;
+float hs(vec2 c,float k){return h3(vec3(mod(c,1024.),k));}
+void main(){gl_Position=vec4(3,3,3,1);int per=uShade>.5?18:6,id=gl_VertexID/per,vi=gl_VertexID%per;vec2 ij=vec2(id&7,id>>3),c=aC.xy+ij*aC.z;exact=false;
+ float k=uLay*20.,s=1./uW.x;ivec2 ci=ivec2(c);float R=uReach,W=1.;
+ // every second row and column of trees disappears each time the distance doubles. The ones that last are scattered more widely, so that no grid shows.
+ for(int i=0;i<4;i++){if(((ci.x|ci.y)&1)!=0)break;ci/=2;R*=2.;if(i<3)W*=1.7;}
+ vec2 p=aO+(ij*aC.z+.5+.84*W*(vec2(hs(c,k+1.),hs(c,k+2.))-.5))*uCell*s,a=uAb+p*uW.x;
+ float w=woods(a),h0=hs(c,k+3.),sp=hs(c,k+4.),h1_=hs(c,k+5.);vec4 v=T(p);vec3 b=vec3(p.x,v.x,p.y);float D=length(b-uE),Dw=D*uW.x,shr=1.-smoothstep(.75,1.,Dw/R);if(shr<=0.)return;
+ if(v.x<uSea+.012*s||max(abs(p.x),abs(p.y))>40.)return;vec2 rv=river(p)*vec2(uW.x,1);
+ float e=max(.03*s,uNest.z>.5&&max(abs(p.x),abs(p.y))<.9?0.:.004),hx=H(p+vec2(e,0))-H(p-vec2(e,0)),hz=H(p+vec2(0,e))-H(p-vec2(0,e)),ny=2.*e/length(vec3(hx,2.*e,hz));
+ float al=(v.x*uSig+uBase)/max(uHill,.02),f=fertile(v,ny),hk=(v.x-uSea)*uW.x,ck=v.y*uW.x;float row,col,H_,kind=0.;
+ if(uLay<.5){if(rv.x<.03)return;
+  float palm=uBio*smoothstep(.5,.2,hk)*smoothstep(.04,.1,ck),cold=smoothstep(.25,.85,al+(hs(floor(a*.12),9.)-.5)*.3)+uBio*-.25+(uBio<0.?1.:0.);
+  if(h0<palm*.35&&hk>.02&&ny>.7){row=2.;col=floor(sp*3.);H_=mix(.09,.19,h1_);}
+  else if(h0<f*max(w*.92,.05*step(.01,uW.y))){float edge=smoothstep(0.,.5,w);if(sp<cold){row=1.;col=floor(fract(sp*77.)*8.);H_=mix(.13,.33,h1_*h1_*.7+.3*edge)*mix(1.,.55,smoothstep(.7,1.4,al));}
+   else{row=0.;col=floor(fract(sp*91.)*8.);H_=mix(.1,.24,h1_)*(.75+.3*edge);}if(fract(sp*331.)<.025){row=2.;col=3.;H_=mix(.08,.15,h1_);}}
+  else if(h0>.93&&f>.2&&uW.y>0.){row=2.;col=4.+floor(sp*4.);H_=mix(.02,.05,h1_);}
+  else if(h0>.9&&h0<.93&&hk>.03){row=3.;col=6.+floor(sp*2.);H_=mix(.012,.05,h1_*h1_);kind=1.;}
+  else return;
+ }else{if(rv.x<.004||uW.y<=0.)return;float m=vp(a*2.2,61.);if(h0<.035){row=3.;col=6.+floor(sp*2.);H_=mix(.003,.012,h1_*h1_);kind=1.;}
+  else if(h0<f*(.25+.75*m)){float q=sp+(m-.5)*.4;row=3.;col=w>.5&&q>.45?5.:q<.72?floor(fract(sp*37.)*3.):3.+floor(fract(sp*53.)*2.);H_=mix(.0045,.011,h1_)*(col>4.5?1.3:1.);}else return;}
+ H_*=s*shr;vec3 V=(uE-b)/D;
+ // hill shadow, looked up once for the whole tree
+ float sh=1.;{float t=.5*H_+.02*s;vec3 o=b+vec3(0,.6*H_,0);for(int i=0;i<7;i++){vec3 q=o+uSun*t;sh=min(sh,.5+9.*(q.y-H(q.xz))/t);t*=2.1;}sh=smoothstep(0.,1.,sh);}
+ float mir=hs(c,k+6.)<.5?-1.:1.;vec2 q;vec3 P,X,Y;float zt;
+ if(uShade>.5){if(kind>.5&&uLay>.5||sh<=0.)return;int sg=vi/6,m=vi%6;q=vec2(m==1||m==2||m==4?1.:0.,(float(sg)+(m==2||m==4||m==5?1.:0.))/3.);vec2 d=-normalize(uSun.xz);float L=min(length(uSun.xz)/max(uSun.y,.05),3.2);
+  vec2 g=p+d*q.y*L*H_+vec2(-d.y,d.x)*(q.x-.5)*H_;P=vec3(g.x,H(g)+.003*H_,g.y);zt=length(P-uE)*.996-.05*H_;X=vec3(0);Y=vec3(0);sh*=1.-smoothstep(.55,.95,Dw/uReach);}
+ else{int m=vi;q=vec2(m==1||m==2||m==4?1.:0.,m==2||m==4||m==5?1.:0.);X=normalize(cross(vec3(0,1,0),V));Y=normalize(cross(V,X));float up=V.y;
+  float flat_=smoothstep(.2,.6,up);bool top=uLay<.5&&row<2.9&&up>.72+.1*(h1_-.5);
+  float wide=1.+.4*log2(1.+Dw/uReach);
+  if(top){col=row<.5?floor(sp*3.):row<1.5?3.+floor(sp*2.):col<2.5?5.+floor(sp*2.):7.;row=4.;float r=H_*(col<2.5?1.:col<4.5?.62:.95)*wide;P=b+vec3(0,.6*H_,0)+(X*(q.x-.5)+Y*(q.y-.5))*r;zt=length(P-uE)-.5*H_;}
+  else{Y=normalize(mix(vec3(0,1,0),Y,flat_));P=b+X*(q.x-.5)*H_*wide+Y*(q.y-.02)*H_;zt=length(b+vec3(0,q.y*H_,0)-uE)-.12*H_;}}
+ vec3 d=P-uE;float z=dot(d,uF);vec2 n=1.5*vec2(dot(d,uR),dot(d,uU));gl_Position=vec4(n.x*uRes.y/uRes.x-2.*uJit.x/uRes.x*z,n.y-2.*uJit.y/uRes.y*z,(2.*zd(max(zt,1e-5))-1.)*z,z);
+ vU=(vec2(col,row)+vec2(mir>0.?q.x:1.-q.x,1.-q.y)*.984+.008)/vec2(8,5);vL=q;vA=vec4(kind,sh,row,mir);vT=vec3(hs(c,k+7.),hs(c,k+8.),w);vX=X;vY=Y;vZ=V;vD=D;vF=haze(normalize(P-uE));vFar=smoothstep(.35,2.2,Dw/uReach)*(1.-uLay);}`;
+const CARDF=HEAD+`uniform sampler2D tA;uniform float uShade,uFade,uSat;uniform vec3 uSun,cLow,cHigh,cRock,cSand,cSky,cFog,cSun;in vec3 vF;in vec2 vU,vL;flat in vec4 vA;flat in float vFar;flat in vec3 vT,vX,vY,vZ;in float vD;
+void main(){vec2 g=fwidth(vU*vec2(2048,1280));float m=clamp(log2(max(g.x,g.y)),0.,6.);vec4 a=texture(tA,vU);if(a.a*(1.+.22*m)<.5)discard;
+ if(uShade>.5){O=vec4(mix(vec3(1),vec3(.42,.47,.56),vA.y),1);return;}
+ vec2 n=(a.xy*2.-1.)*vec2(vA.w,1);vec3 N=normalize(vX*n.x+vY*n.y+vZ*sqrt(max(1.-dot(n,n),.05)));float l=a.z;
+ vec3 leaf=mix(cLow,cHigh,.15+.75*vT.x);leaf*=vA.z>.5&&vA.z<1.5?vec3(.62,.8,.74):vec3(.86,.9,.74);leaf*=mix(vec3(1.18,1.04,.72),vec3(.82,.98,.95),vT.y)*(.8+.45*vT.x);if(vA.z>2.5&&vA.z<3.5)leaf=mix(cLow,cHigh,.1+.5*vT.x)*1.15;
+ leaf=mix(leaf,mix(cHigh,cLow,.3)*.8,vFar*.75);vec3 bark=mix(cRock,vec3(.16,.12,.09),.5)*(.4+4.*l),pet=vT.y<.33?vec3(.9,.75,.2):vT.y<.66?vec3(.85,.85,.9):vec3(.7,.3,.6);
+ vec3 c=mix(bark,leaf*l*1.35,smoothstep(.2,.34,l));c=mix(c,pet,smoothstep(.86,.93,l));if(vA.x>.5)c=cRock*(.6+.9*l);
+ float d=clamp(dot(N,uSun)*.62+.38,0.,1.),thru=pow(max(dot(-vZ,uSun),0.),3.)*.35*(1.-vA.x),low=mix(1.,.55+.45*vL.y,step(vA.z,3.5)*.8);
+ c*=low*(cSun*vA.y*(d+thru)*2.+mix(cSky,cFog,.4)*(.5+.3*N.y));c=mix(vF,c,exp(-pow(vD/uFade,1.4)));O=vec4(c,1);}`;
+// Falling water. The pattern moves with the water: tau is how long a drop has been falling, so streaks stretch as they speed up.
+const FALLV=()=>HEAD.replace('out vec4 O;','')+LAND.slice(0,LAND.indexOf('// Surface patterns'))+HAZE()+`out vec3 vF;
+layout(location=0) in vec4 aP;layout(location=1) in vec4 aQ;uniform float uKind,uTime;out vec4 vA;out vec3 vB;flat out vec3 vC;float H(vec2 p){return T(p).x;}
+void main(){exact=false;float s=1./(uW.x*85.);vec4 Q_=aQ;if(max(abs(aP.x),abs(aP.y))<4.){float e=1.5*texel(aP.xy);vec2 g=aP.xy+aP.zw*(aQ.z*.3+5.*s+e);Q_.y=min(Q_.y,max(H(g),uSea));
+ float R=(aQ.x-aQ.y)/36.,a=-1e9;for(int i=0;i<3;i++)a=max(a,H(aP.xy-aP.zw*(R+(2.+float(i*i)*3.)*s+e*(1.+2.*float(i)))));Q_.x=a;if(Q_.x-Q_.y<4.*s){gl_Position=vec4(3,3,3,1);return;}}/* measured on the land that is really there */float F=(Q_.x-Q_.y)/s,hw=aQ.z/s,q=aQ.w;vec2 d=aP.zw,e=vec2(-d.y,d.x);vec3 P,b=vec3(aP.x,Q_.y,aP.y);int m=gl_VertexID%6,id=gl_VertexID/6;vec2 c=vec2(m==1||m==2||m==4?1.:0.,m==2||m==4||m==5?1.:0.);float bias=max(1.2*s,.004);
+ float sh=1.;{float t=.2*F*s+6.*s;vec3 o=b+vec3(d.x*4.*s,.6*F*s,d.y*4.*s);for(int i=0;i<8;i++){vec3 g=o+uSun*t;sh=min(sh,.5+9.*(g.y-H(g.xz))/t);t*=1.9;}sh=smoothstep(0.,1.,sh);}
+ if(uKind<1.5){vec2 g=(vec2(id%8,id/8)+c)/vec2(8,24);float v=g.y*g.y,ta=sqrt(2.*F*v/9.8),x=(g.x*2.-1.)*hw*(uKind>.5?.9:1.25)*(1.+.12*g.y),f=-(1.8+F/36.)*(1.-smoothstep(0.,.3,g.y))+(uKind>.5?2.6:1.7)*ta+.5;
+  f+=.5*sin(x*1.3+q*9.)*min(ta,1.);{float R=F/36.,te=1.5*texel(aP.xy),a=-1e9;vec2 g0=aP.xy+e*x*.92*s;for(int i=0;i<3;i++)a=max(a,H(g0-d*((R+2.+float(i*i)*3.)*s+te*(1.+2.*float(i)))));Q_.x=clamp(a+.4*s,Q_.y,Q_.x);F=max((Q_.x-Q_.y)/s,.01);}P=vec3(aP.x,0,aP.y)+vec3(d.x*f+e.x*x,0,d.y*f+e.y*x)*s;P.y=Q_.x+(.18-F*v)*s;vA=vec4(x,ta,g.x,g.y);bias=max(2.6*s,.005);}
+ else if(uKind<2.5){vec2 g=(vec2(id%8,id/8)+c)/8.*2.-1.;float r=hw*1.75;P=vec3(aP.x+(d.x*(g.y*r+.55*r)+e.x*g.x*r)*s,Q_.y+.12*s,aP.y+(d.y*(g.y*r+.55*r)+e.y*g.x*r)*s);vA=vec4(g*r,r,0);}
+ else{float h=float(id),k=fract(h*.618+q),l=fract(uTime*(.09+.05*k)+h*.37),z=(.35+.9*l)*(hw*.7+.16*F+1.5);vec3 V=normalize(uE-b),X=normalize(cross(vec3(0,1,0),V)),Y=cross(V,X);
+  P=b+(vec3(d.x,0,d.y)*(2.+.25*F*fract(h*.731)*l+hw*.5*k)+vec3(e.x,0,e.y)*(fract(h*.527+q)*2.-1.)*hw+vec3(0,1,0)*(.1+.42*l)*min(F,30.+.3*F)*(.4+.6*k)*.8)*s+(X*(c.x*2.-1.)+Y*(c.y*2.-1.))*z*s;vA=vec4(c*2.-1.,l,h);bias=(z*.5+1.)*s;}
+ vec3 D=P-uE;float t=length(D),z=dot(D,uF);vec2 n=1.5*vec2(dot(D,uR),dot(D,uU));gl_Position=vec4(n.x*uRes.y/uRes.x,n.y,(2.*zd(max(t-bias,1e-5))-1.)*z,z);vB=vec3(t,F,hw);vF=haze(D/t);vC=vec3(sh,q,s);}`;
+const FALLF=HEAD+`uniform float uKind,uTime,uFade;uniform vec3 uSun,cSky,cFog,cSun,cDeep,cShal;in vec3 vF;in vec4 vA;in vec3 vB;flat in vec3 vC;
+void main(){float px=2./(1.5*uRes.y)*vB.x/vC.z,F=vB.y,hw=vB.z,q=vC.y*50.,a,k=1.;vec3 lit=cSun*vC.x*(.55+.45*uSun.y)*1.15+mix(cSky,cFog,.5)*.62,c;
+ if(uKind<1.5){float x=vA.x,y=(vA.y-uTime)*1.;float m1=smoothstep(1.2,.25,px),m2=smoothstep(.4,.08,px);
+  float n1=mix(.5,vn(vec3(x*.8+q,y*2.2,uKind*7.)),m1),n2=mix(.5,vn(vec3(x*2.6,y*4.5+q,3.+uKind*7.)),m1),n3=mix(.5,vn(vec3(x*7.,y*8.,q)),m2),n=n1*.45+n2*.35+n3*.2+(vn(vec3(x*.16+q,y*.9,9.+uKind))-.5)*.55*smoothstep(4.,16.,hw);
+  float edge=min(vA.z,1.-vA.z)*2.*max(hw,1.),raw=smoothstep(.0,.9,edge+(n2-.5)*1.5),thick=mix(1.,.62,smoothstep(.1,1.,vA.w)*smoothstep(15.,90.,F));
+  a=raw*clamp(smoothstep(.62-.5*thick,.75-.1*thick,n+.14)*1.1,0.,1.)*(uKind>.5?.75:.95);a*=smoothstep(0.,.035,vA.w);
+  float foam=smoothstep(.02,.3,vA.w);c=mix(mix(cDeep,cShal,.45)*1.1+.12,vec3(.9,.95,1.),clamp(foam*(.45+.9*(n-.2)),0.,1.))*lit*(.62+.65*n);a=max(a,raw*.55*(1.-foam)*smoothstep(0.,.035,vA.w));}
+ else if(uKind<2.5){float r=length(vA.xy)/vA.z;float an=atan(vA.y,vA.x);vec2 u=vA.xy;float n=vn(vec3(u*.9+normalize(u+1e-4)*-uTime*1.3,uTime*.5))*.6+vn(vec3(u*2.4+normalize(u+1e-4)*-uTime*2.2,uTime*.8+5.))*.4;n=mix(n,.5,smoothstep(.3,1.5,px));a=smoothstep(1.,.25,r)*smoothstep(.3+.35*r,.55+.35*r,n+.12);c=vec3(.92,.96,1.)*lit*(.75+.3*n);a*=.9;}
+ else{float r=length(vA.xy);float n=vn(vec3(vA.xy*1.7+vA.w*3.,uTime*.25+vA.w))*.6+vn(vec3(vA.xy*3.9-vA.w,uTime*.4))*.4;a=smoothstep(1.,.1,r+(n-.5)*.55)*sin(3.1416*vA.z)*.2*smoothstep(6.,25.,F+hw);c=vec3(.95,.98,1.)*lit*1.02;}
+ float seen=exp(-pow(vB.x/uFade,1.4));a*=smoothstep(.03,.45,seen);if(a<.004)discard;c=mix(vF,c,seen);O=vec4(c,a);}`;
+const RIVV=`#version 300 es
+precision highp float;layout(location=0) in vec4 aP;layout(location=1) in vec4 aQ;layout(location=2) in vec4 aU;layout(location=3) in vec4 aD;uniform float uInf;out vec2 vP;flat out vec4 vS,vQ,vU,vD;
+void main(){int m=gl_VertexID;vec2 q=vec2(m==1||m==2||m==4?1.:-1.,m==2||m==4||m==5?1.:-1.),d=aP.zw-aP.xy;float l=length(d);d=l>1e-9?d/l:vec2(1,0);float e=uInf+max(aQ.z,aQ.w);
+ vP=(aP.xy+aP.zw)*.5+d*q.x*(l*.5+e)+vec2(-d.y,d.x)*q.y*e;vS=aP;vQ=aQ;vU=aU;vD=aD;gl_Position=vec4(vP,0,1);}`;
+const RIVF=HEAD+`uniform float uInf,uKw,uPass,uTall,uVs;in vec2 vP;flat in vec4 vS,vQ,vU,vD;
+// A waterfall is a step in the land. The river below it must not wear away the cliff behind, and the river above it must not fill the pool.
+float over(vec4 f,float s){vec2 e=vP-f.xy;float n=length(f.zw);return n>0.?max(s*dot(e,f.zw)/n,0.)*smoothstep(1.,.45,abs(e.x*f.w-e.y*f.z)*uKw)*36.:0.;}
+void main(){vec2 d=vS.zw-vS.xy;float t=clamp(dot(vP-vS.xy,d)/max(dot(d,d),1e-20),0.,1.),w=mix(vQ.z,vQ.w,t),x=length(vP-vS.xy-d*t)-w,h=mix(vQ.x,vQ.y,t),ln=length(d),sl=(vQ.x-vQ.y)/max(ln,1e-12);if(sl>1.5)sl=0.;h-=sl*clamp((dot(vP-vS.xy,d)/max(dot(d,d),1e-20)-t)*ln,-3./uKw,3./uKw);
+ if(x>uInf)discard;if(uPass<.5){x+=over(vU,-1.)+over(vD,1.);gl_FragDepth=clamp(.1+.8*x/uInf,0.,1.);O=vec4(x,0,0,w*uKw);return;}
+ float y=max(x*uKw,0.),l=(1e-4+(.1+1.3*min(sl,1.))*y+.33*y*y/uVs)*uTall/uKw+(.02+.2*sl)*min(abs(dot(vP-vS.xy,d)/max(dot(d,d),1e-20)-t)*ln,3./uKw);h+=uPass<1.5?l+over(vU,-1.):-l-over(vD,1.);float g=.5+.49*h/(1.+abs(h));gl_FragDepth=uPass<1.5?g:1.-g;float k=exp2(floor(log2(max(abs(h),1e-4)))-8.),c=floor(h/k)*k;O=vec4(c,h-c,c,h-c);}`;
 const POST=`uniform sampler2D tX;uniform float uExp,uVig;void main(){vec2 u=gl_FragCoord.xy/uRes;vec3 c=max(texture(tX,u).rgb,0.)*uExp;
  if(uVig>0.){c=(c*(2.51*c+.03))/(c*(2.43*c+.59)+.14);vec2 v=u-.5;c*=1.-uVig*dot(v,v)*1.3;}c=pow(clamp(c,0.,1.),vec3(1./2.));O=vec4(c+(h1(gl_FragCoord.xy)-.5)/160.,1);}`;
 </script>
@@ -429,7 +533,7 @@ const PALW={Satellite:{sand:'#cdb89a',low:'#50633f',high:'#2f4029',rock:'#57493a
 const defP=f=>Object.fromEntries(Object.entries(F3).map(([k,v])=>[k,[v.it[2],...v.p.map(q=>q[3])]]));
 let S={mode:'3',f3:'box',P:defP(),cam:{E:['0','0','4'],s:1,y:0,p:0,u:[0,0,1]},L:{pal:'Bone',fade:1.5,lamp:1.1,sun:.8,sy:40,sh:50,rough:.6,vary:.35,con:.6,exp:1.3,sea:false,lvl:0},
  f2:0,v:{x:'-0.6',y:'0',s:1.3},J:[-.79,.15],B:[2,.2,.25],D:{pal:'Bone',cyc:1,shift:0,lines:.7,it:400},
- W:{pal:'Tropic',hill:.04,rug:.7,soft:0,sea:0,thick:.003,fade:1.7,sy:55,sh:28,cloud:.5,exp:.95,flip:false},foot:0,rel:1,path:[],root:{x:'-0.6',y:'0',s:1.3},wc:{e:[0,.55,1.3],y:-Math.PI/2,p:-.4},spd:1};
+ W:{pal:'Tropic',hill:.04,rug:.7,soft:0,sea:0,thick:.003,km:6,trees:.6,riv:.5,fade:1.7,sy:55,sh:28,cloud:.5,exp:.95,flip:false},foot:0,rel:1,path:[],root:{x:'-0.6',y:'0',s:1.3},wc:{e:[0,.55,1.3],y:-Math.PI/2,p:-.4},spd:1};
 const from=(e,t,u=[0,0,1])=>{u=nrm(u);const d=nrm(add(t,e,-1)),[a,b]=base(u);return{e,E:e.map(v=>dec(small(v))),s:1,y:Math.atan2(dot(d,b),dot(d,a)),p:Math.asin(clamp(dot(d,u),-1,1)),u}};
 const base=u=>{const a=nrm(cross(Math.abs(u[2])<.9?[0,0,1]:[1,0,0],u));return[a,cross(u,a)]};
 const axes=(c,u)=>{const[a,b]=base(u),cp=Math.cos(c.p),f=nrm(add(add(add([0,0,0],a,cp*Math.cos(c.y)),b,cp*Math.sin(c.y)),u,Math.sin(c.p))),r=nrm(cross(f,u));return{f,r,u:cross(r,f)}};
@@ -496,17 +600,17 @@ let orbTex;function upOrbit(p){const o=orbit3();fx.o=o;if(fx.flat){const q=S.cam
 let par,progs={},vao;
 const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);return o};
 const VS='#version 300 es\nvoid main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}';
-function prog(key,src){let p=progs[key];if(!p){const o=gl.createProgram(),v=sh(gl.VERTEX_SHADER,VS),f=sh(gl.FRAGMENT_SHADER,src);gl.attachShader(o,v);gl.attachShader(o,f);gl.linkProgram(o);p=progs[key]={o,f,v,u:{},t0:performance.now()}}
+function prog(key,src,vs=VS){let p=progs[key];if(!p){const o=gl.createProgram(),v=sh(gl.VERTEX_SHADER,vs),f=sh(gl.FRAGMENT_SHADER,src);gl.attachShader(o,v);gl.attachShader(o,f);gl.linkProgram(o);p=progs[key]={o,f,v,u:{},t0:performance.now()}}
  if(p.ok)return p;if(p.bad)return null;
  if(par&&!gl.getProgramParameter(p.o,par.COMPLETION_STATUS_KHR))return null;
- if(!gl.getProgramParameter(p.o,gl.LINK_STATUS)){p.bad=1;const l=gl.getShaderInfoLog(p.f)||gl.getProgramInfoLog(p.o);console.error(key,l);say('This shader did not compile on your graphics chip');return null}
+ if(!gl.getProgramParameter(p.o,gl.LINK_STATUS)){p.bad=1;const l=gl.getShaderInfoLog(p.v)||gl.getShaderInfoLog(p.f)||gl.getProgramInfoLog(p.o);console.error(key,l);say('This shader did not compile on your graphics chip');return null}
  const n=gl.getProgramParameter(p.o,gl.ACTIVE_UNIFORMS);for(let i=0;i<n;i++){const a=gl.getActiveUniform(p.o,i),k=a.name.replace('[0]','');p.u[k]={l:gl.getUniformLocation(p.o,a.name),t:a.type,a:a.size>1||a.name.endsWith('[0]')}}p.ok=1;return p}
 function set(p,o){for(const k in o){const u=p.u[k];if(!u)continue;const v=o[k];if(u.a)gl.uniform1fv(u.l,v);else if(u.t===gl.FLOAT)gl.uniform1f(u.l,v);else if(u.t===gl.INT)gl.uniform1i(u.l,v);else if(u.t===gl.FLOAT_VEC2)gl.uniform2fv(u.l,v);else if(u.t===gl.FLOAT_VEC3)gl.uniform3fv(u.l,v);else if(u.t===gl.FLOAT_VEC4)gl.uniform4fv(u.l,v);else if(u.t===gl.FLOAT_MAT3)gl.uniformMatrix3fv(u.l,false,v)}}
 function bind(p,name,unit,tex){const u=p.u[name];if(!u)return;gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,tex);gl.uniform1i(u.l,unit)}
 function target(w,h,int,lin){gl.activeTexture(gl.TEXTURE7);const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);const[i,f,y]=int==='u'?[gl.RG16UI,gl.RG_INTEGER,gl.UNSIGNED_SHORT]:int==='8'?[gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE]:[gl.RGBA16F,gl.RGBA,gl.HALF_FLOAT];gl.texImage2D(gl.TEXTURE_2D,0,i,w,h,0,f,y,null);
  for(const[k,v]of[[gl.TEXTURE_MIN_FILTER,lin?gl.LINEAR:gl.NEAREST],[gl.TEXTURE_MAG_FILTER,lin?gl.LINEAR:gl.NEAREST],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
  const f2=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,f2);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);return{t,f:f2,w,h}}
-const free=t=>{if(t){free(t.raw);gl.deleteTexture(t.t);gl.deleteFramebuffer(t.f)}};
+const free=t=>{if(t){free(t.raw);free(t.riv);if(t.d)gl.deleteRenderbuffer(t.d);gl.deleteTexture(t.t);gl.deleteFramebuffer(t.f)}};
 const draw=(t,w,h)=>{gl.bindFramebuffer(gl.FRAMEBUFFER,t?t.f:null);gl.viewport(0,0,w??t.w,h??t.h);gl.drawArrays(gl.TRIANGLES,0,3)};
 /* ---------- uniforms ---------- */
 let refTex,tabTex,R2={key:''};
@@ -539,20 +643,21 @@ const key3=()=>S.f3+(S.L.sea?'~':'');
 const src3=()=>HEAD+(S.L.sea?'#define SEA\n':'')+(S.f3==='temple'||S.f3==='kali'?'#define FF .7\n':'')+MAIN3+DE3[S.f3]+BODY3;
 const mainProg=()=>S.mode==='3'?prog(key3(),src3()):S.mode==='2'?prog('2',HEAD+MAIN2):prog('w',HEAD+LAND);
 const nestW=()=>Math.min(blend,clamp((2.1-alt)/.9,0,1));
-function landU(){const W=S.W,P=S.path,n=P.length,f=phi(),lim=8*Math.max(alt,.02),z=clamp((f-.2)/.8,0,1),k=4**n,x=rel(n),K=a=>fmod(a<<BigInt(2*n),128);
- return{uFade:n?Math.min(W.fade*k,lim):Math.max(2.4*alt,Math.min(W.fade,W.fade*(1-z)+Math.min(W.fade,lim)*z)),uSea:seaAt(),uBase:Number(baseOf(n).B)/k-(Math.abs(W.sea)<.0015?0:W.sea),uLift:[0,1,2,3].map(i=>n>i?baseOf(n-i).l:0),uSig:n>60?0:1/k,uPhi:f,uK:x.map(K),uKy:Number(baseOf(n).B%128n),uTop:Math.min(W.hill*1.12*k-Number(baseOf(n).B),n?Math.max(W.hill*229,S.wc.e[1]+W.hill*115):W.hill*8.8)+.01,
-  uNest:[...(n?P[n-1]:[0,0]),n?1:0,nestW()],uNest2:[...(n>1?P[n-2]:[0,0]),n>1?1:0],uNest3:[...(n>2?P[n-3]:[0,0]),clamp(n-2,0,3)],uNest4:n>3?P[n-4]:[0,0],...(S.foot?{uFade:15}:{})}}
+function landU(){const W=S.W,P=S.path,n=P.length,f=phi(),lim=8*Math.max(alt,.02,W.km?2.4*4**(n-W.km):0),z=clamp((f-.2)/.8,0,1),k=4**n,x=rel(n),K=a=>fmod(a<<BigInt(2*n),128);
+ return{uFade:n?Math.min(W.fade*k,lim):Math.max(2.4*alt,Math.min(W.fade,W.fade*(1-z)+Math.min(W.fade,lim)*z)),uSea:seaAt(),uBase:Number(baseOf(n).B)/k-(Math.abs(W.sea)<.0015?0:W.sea),uLift:[0,1,2,3].map(i=>n>i?baseOf(n-i).l:0),uSig:n>60?0:1/k,uPhi:f,uK:x.map(K),uKy:Number(baseOf(n).B%128n),uTop:Math.min(W.hill*1.12*k-Number(baseOf(n).B),n?Math.max(W.hill*229,S.wc.e[1]+Math.max(W.hill*115,W.km?70:0)):W.hill*8.8)+.01,
+  uNest:[...(n?P[n-1]:[0,0]),n?1:0,nestW()],uNest2:[...(n>1?P[n-2]:[0,0]),n>1?1:0],uNest3:[...(n>2?P[n-3]:[0,0]),clamp(n-2,0,3)],uNest4:n>3?P[n-4]:[0,0],...(S.foot?{uFade:W.km?19:15}:{})}}
 function uniforms(p){
  if(S.mode==='2'){u2(p);const c=PAL2[S.D.pal].map(h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255));set(p,{uProbe:0,c0:c[0],c1:c[1],c2:c[2],c3:c[3],uCyc:S.D.cyc,uShift:S.D.shift,uLines:S.D.lines});return}
  const c=cam(),a=axes(c,camU());set(p,{uE:S.mode==='3'?[0,0,0]:c.e,uF:a.f,uR:a.r,uU:a.u,uUp:camU(),uProbe:0});
  if(S.mode==='3'){const L=S.L,q=PAL3[L.pal].map(hex),P=S.P[S.f3];set(p,{cA:q[0],cB:q[1],cFog:q[2],cSun:q[3],uSun:sunDir(L.sy,L.sh,S.cam.u),uFade:L.fade,uLamp:L.lamp,uSunI:L.sun,uRough:L.rough,uVar:L.vary,uContrast:L.con,uUnit:F3[S.f3].unit,uSea:clamp(num(small(L.lvl)-S.cam.u.reduce((q,v,k)=>q+mul(big(S.cam.E[k]),small(v)),0n))/S.cam.s,-1e6,1e6),P:[...P.slice(1),0,0,0,0,0,0,0].slice(0,8)});upOrbit(p)}
- else{const W=S.W,q=PALW[W.pal],h={};for(const k in q)h['c'+k[0].toUpperCase()+k.slice(1)]=hex(q[k]);set(p,{...h,uSun:sunDir(W.sy,W.sh,WU),...landU(),uHill:W.hill,uN:MAP,uCloud:W.cloud,uSat:+(W.pal==='Satellite')});bind(p,'tH',1,cur.t);bind(p,'tG',5,wide.t);bind(p,'tG2',6,(shown[0]||wide).t);set(p,{uFoot:S.foot,uPick:[0,0,0]});bind(p,'tG3',8,(shown[1]||wide).t);bind(p,'tG4',9,(shown[2]||wide).t)}}
+ else{const W=S.W,q=PALW[W.pal],h={};for(const k in q)h['c'+k[0].toUpperCase()+k.slice(1)]=hex(q[k]);set(p,{...h,uSun:sunDir(W.sy,W.sh,WU),...landU(),uHill:W.hill,uN:MAP,uCloud:W.cloud,uSat:+(W.pal==='Satellite')});bind(p,'tH',1,cur.t);bind(p,'tG',5,wide.t);bind(p,'tG2',6,(shown[0]||wide).t);set(p,{uFoot:S.foot,uPick:[0,0,0]});bind(p,'tG3',8,(shown[1]||wide).t);bind(p,'tG4',9,(shown[2]||wide).t);const n=S.path.length,km=W.km,v=wet(),z=t=>v&&t?.riv?t.riv.t:seedNone();set(p,{uW:km?[4**(km-n),W.trees,v&&cur.riv?1:0]:[0,0,0],uAb:km?rel(n).map(a=>num(a)*4**km):[0,0]});bind(p,'tR',10,z(cur));bind(p,'tR1',11,z(n?wide:cur));[0,1,2].forEach(i=>bind(p,'tR'+(i+2),12+i,z(shown[i]||wide)))}}
 /* ---------- island map: mask, distance to the coast, then heights ---------- */
-const MAP=coarse?1024:2048,LOW=512;let mask,seedA,seedB,cur,wide,spare,job=null,blend=1,next=null,alt=.2;const lows=[];
+const MAP=coarse?1024:2048,LOW=512;let mask,seedA,seedB,cur,wide,spare,job=null,blend=1,next=null,alt=.2;let lows=[];
 /* S.root is the whole map. S.path lists, for each step down, where the next map (four times finer) sits in the one before. */
 const rel=(n,P=S.path)=>{let x=0n,y=0n;for(let i=0;i<n;i++){const k=2n*BigInt(i);x+=small(P[i][0])>>k;y+=small(P[i][1])>>k}return[x,y]};
 const viewAt=(n,P=S.path)=>{const[x,y]=rel(n,P),s=S.root.s/4**n,rs=small(S.root.s),D=digits(s);return n?{x:dec(big(S.root.x)+mul(x,rs),D),y:dec(big(S.root.y)+mul(y,rs),D),s}:{...S.root}};
-const keyOf=(n,P)=>JSON.stringify([S.f2,S.root,P.slice(0,n),S.J,S.B,S.D.it,S.W.thick,S.W.flip,S.W.hill,S.W.rug,S.W.soft]);
+const wet=()=>S.W.km&&!dry?S.W.riv:0;let dry=false;
+const keyOf=(n,P)=>JSON.stringify([S.f2,S.root,P.slice(0,n),S.J,S.B,S.D.it,S.W.thick,S.W.flip,S.W.hill,S.W.rug,S.W.soft,...(wet()?[wet(),S.W.km,S.W.sea]:[])]);
 const shapeOf=(n,P)=>JSON.stringify([S.f2,S.root,P.slice(0,n),S.J,S.B,S.D.it,S.W.thick,S.W.flip]);let made=null;
 // The coast grows from the unsmoothed distances, so the smoothness setting never moves it.
 const rawOf=l=>S.W.soft>0?l.raw:l;
@@ -564,7 +669,7 @@ function setBase(n,P,k){if(bases.has(k))return true;const p=prog('spot',HEAD+FET
  const t=setBase.t??=target(1,1,'8'),b=new Uint8Array(4);gl.useProgram(p.o);set(p,{uRes:[1,1],uAt:P[n-1].map(v=>v*.5+.5)});bind(p,'tX',0,lows[n-1].t);draw(t);gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,b);
  const h=4*new Float32Array(b.buffer)[0],q=baseOf(n-1,P),l=h>64||q.B&&h<-64?Math.round(h):0;if(bases.size>4000){const own=new Set(P.map((_,i)=>keyOf(i+1,P)).concat(S.path.map((_,i)=>keyOf(i+1,S.path))));for(const o of[...bases.keys()].slice(0,2000))if(!own.has(o))bases.delete(o)}bases.set(k,{l,B:4n*q.B+BigInt(l)});return true}
 // Draws map n into t, a strip per frame so that a slow graphics chip never stalls. True once it is ready.
-function bakeInto(t,n,P){const k=keyOf(n,P);if(t.key===k)return true;if(n&&(!low(n-1,P)||!setBase(n,P,k)))return false;
+function bakeInto(t,n,P){const k=keyOf(n,P);if(t.key===k)return true;if(wet()&&(!rivers()||!regions(n,P)))return false;if(n&&(!low(n-1,P)||!setBase(n,P,k)))return false;
  const pm=prog('mask',HEAD+MASK),ps=prog('seed',HU+SEEDF),pj=prog('jump',HU+JUMP),ph=prog('height',HEAD+HEIGHT);if(!pm||!ps||!pj||!ph)return false;
  mask??=target(MAP,MAP);seedA??=target(MAP,MAP,'u');seedB??=target(MAP,MAP,'u');
  const N=t.w,R={uRes:[N,N],uJit:[0,0],uSeed:0},id=k+N;if(job?.k!==id)job={k:id,row:0};baked=true;
@@ -575,20 +680,165 @@ function bakeInto(t,n,P){const k=keyOf(n,P);if(t.key===k)return true;if(n&&(!low
  for(let s=N/2;s>=1;s>>=1){set(pj,{uStep:s});bind(pj,'tS',0,seedA.t);draw(seedB,N,N);[seedA,seedB]=[seedB,seedA]}
  made=sk}job=null;
  const[x,y]=rel(n,P),ox=[],oy=[];for(let j=-8;j<8;j++){const J=j+2*n,f=a=>J<0?0:fmod((a*5n)<<BigInt(J),1024);ox.push(f(x));oy.push(f(y))}
- gl.useProgram(ph.o);set(ph,R);set(ph,{uHill:S.W.hill,uRug:S.W.rug*(1-S.W.soft),uRound:S.W.soft,uLift:baseOf(n,P).l,uBase:Math.min(Number(baseOf(n,P).B),1e6),uFine:t.low?2:4,uSig:Math.max(4**-n,1e-30),uLev:n,uOx:ox,uOy:oy,uCr:[num(x),num(y)],uPo:n?P[n-1]:[0,0]});bind(ph,'tM',0,mask.t);bind(ph,'tS',1,seedA.t);bind(ph,'tP',5,n?lows[n-1].t:mask.t);draw(t);
+ if(wet()&&!channel(t,n,P))return false;
+ gl.useProgram(ph.o);set(ph,R);set(ph,{uKs:wet()?[4**(S.W.km-n),0]:[0,0]});bind(ph,'tR',2,wet()?edges.t:seedNone());set(ph,{uHill:S.W.hill,uRug:S.W.rug*(1-S.W.soft),uRound:S.W.soft,uLift:baseOf(n,P).l,uBase:Math.min(Number(baseOf(n,P).B),1e6),uFine:t.low?2:4,uSig:Math.max(4**-n,1e-30),uLev:n,uOx:ox,uOy:oy,uCr:[num(x),num(y)],uPo:n?P[n-1]:[0,0]});bind(ph,'tM',0,mask.t);bind(ph,'tS',1,seedA.t);bind(ph,'tP',5,n?lows[n-1].t:mask.t);draw(t);
  if(t.low&&S.W.soft>0){t.raw??=target(LOW,LOW,0,1);set(ph,{uRound:0});bind(ph,'tP',5,n?lows[n-1].raw.t:mask.t);draw(t.raw)}
  mips(t);t.key=k;
  return true}
+/* ---------- rivers ---------- */
+/* A quick drainage model of the whole island: rain falls on every cell of a 512 x 512 height map, runs to the lowest way out, and wherever
+   enough of it comes together there is a river. The rivers are kept as lines, so they stay in place and stay sharp at every zoom. */
+let net=null;const DIP=.45,UNIT=85;// metres in one world unit
+function rivers(){dry=true;const base0=keyOf(0,[]),k=base0+[S.W.riv,S.W.km,S.W.sea];if(net?.k===k){dry=false;return net}
+ let H;if(rivers.k===base0)H=rivers.h;else{const t=rivers.t??=target(LOW,LOW,0,1),ok=bakeInto(t,0,[]);if(!ok){dry=false;return null}
+  const p=prog('read',HEAD+'uniform sampler2D tX;void main(){vec4 v=texelFetch(tX,ivec2(gl_FragCoord.xy),0);uint b=floatBitsToUint(v.x+v.z);O=vec4(b&255u,(b>>8)&255u,(b>>16)&255u,b>>24)/255.;}');if(!p){dry=false;return null}
+  const u=rivers.u??=target(LOW,LOW,'8'),b=new Uint8Array(LOW*LOW*4);gl.useProgram(p.o);bind(p,'tX',0,t.t);draw(u);gl.readPixels(0,0,LOW,LOW,gl.RGBA,gl.UNSIGNED_BYTE,b);H=rivers.h=new Float32Array(b.buffer);rivers.k=base0}
+ dry=false;net=drain(H,LOW,Math.abs(S.W.sea)<.0015?0:S.W.sea);net.vs=2.5**(S.W.km-4);net.k=k;return net}
+function drain(h,N,sea,world=4**S.W.km,tile=null){const M=N*N,F=new Float32Array(M),down=new Int32Array(M).fill(-1),seen=new Uint8Array(M),ord=new Int32Array(M),D=[1,-1,N,-N,N+1,N-1,1-N,-1-N],DL=[1,1,1,1,1.414,1.414,1.414,1.414];let no=0;
+ // lowest cell first
+ const hp=new Int32Array(M+1);let hn=0;const put=c=>{let i=hn++;const v=F[c];while(i){const q=i-1>>1;if(F[hp[q]]<=v)break;hp[i]=hp[q];i=q}hp[i]=c},get=()=>{const o=hp[0],c=hp[--hn],v=F[c];let i=0;for(;;){let k=2*i+1;if(k>=hn)break;if(k+1<hn&&F[hp[k+1]]<F[hp[k]])k++;if(F[hp[k]]>=v)break;hp[i]=hp[k];i=k}hp[i]=c;return o};
+ for(let c=0;c<M;c++){const x=c%N,y=c/N|0,e=!x||!y||x===N-1||y===N-1;if(e||h[c]<=sea||tile?.sink[c]){seen[c]=1;F[c]=h[c];if(!e&&D.some(d=>h[c+d]>sea&&!tile?.sink[c+d])||e&&h[c]>sea)put(c)}}
+ while(hn){const c=get();ord[no++]=c;const x=c%N,y=c/N|0;if(!x||!y||x===N-1||y===N-1)continue;for(const d of D){const q=c+d;if(seen[q])continue;seen[q]=1;F[q]=Math.max(h[q],F[c]+1e-7);down[q]=c;put(q)}}
+ const acc=new Float32Array(M).fill(1);for(let i=0;i<no;i++){const c=ord[i];if(down[c]<0)continue;let b=0,w=down[c];for(let j=0;j<8;j++){const q=c+D[j],s=(F[c]-F[q])/DL[j];if(s>b){b=s;w=q}}down[c]=w}
+ for(let i=no-1;i>=0;i--){const c=ord[i];if(down[c]>=0)acc[down[c]]+=acc[c]}
+ // In a region, streams that leave it are left out: no stream may end at an invisible border.
+ const lost=new Uint8Array(M);if(tile)for(let i=0;i<no;i++){const c=ord[i],d=down[c],x=c%N,y=c/N|0;lost[c]=d<0?+((!x||!y||x===N-1||y===N-1)&&!tile.sink[c]&&h[c]>sea||tile.falls.some(f=>Math.hypot(f.x-(x+.5)/N*2+1,f.z-(y+.5)/N*2+1)<5/world)):lost[d]}
+ const cell=2/N*world*UNIT/1000,km2=cell*cell,thr=Math.max(12,Math.round(12*80**(1-S.W.riv)*(world>300?.4:1))),R=[],main=new Int32Array(M).fill(-1),z=new Float32Array(M);
+ for(let i=no-1;i>=0;i--){const c=ord[i],d=down[c];if(d<0||acc[c]<thr||lost[c])continue;R.push(c);if(main[d]<0||acc[c]>acc[main[d]])main[d]=c}
+ /* The bed lies below the lowest ground nearby, with some room for dips that this map is too coarse to show, and only ever falls towards
+    the sea. Sills are cut through, never dammed, so a river cannot end up on a ridge. It stops at the level of the water it runs into. */
+ const foot_=new Float32Array(M);for(let i=0;i<no;i++){const c=ord[i],d=down[c];foot_[c]=d<0?Math.max(h[c],sea-1e-9):down[d]<0?(h[d]<=sea?sea:h[d]):foot_[d]}
+ for(const c of R){let a=h[c],b=a;for(const d of D){a=Math.min(a,h[c+d]);b=Math.max(b,h[c+d]);const e=c+2*d;if(e>=0&&e<M)a=Math.min(a,h[e]+.1*(b-a))}z[c]=a-DIP*(b-a)}for(const c of R){const d=down[c];if(down[d]>=0)z[d]=Math.min(z[d],z[c])}
+ const m1=1/UNIT/world;for(const c of R)z[c]=Math.max(z[c]-1.5*m1,foot_[c]);
+ // Waterfalls: where a stream is steep, two cells' worth of drop is gathered into one step. Below it the river cuts deeper instead.
+ const G=world>300?10:6,cnt=new Uint8Array(M),fall=new Map(),used=new Uint8Array(M);for(const c of R)cnt[down[c]]++;
+ for(const c of R){const d=down[c],e=down[d];if(e<0||cnt[d]!==1||used[c]||main[c]<0||acc[c]<thr*1.25)continue;const lo=down[e]>=0&&cnt[e]===1?z[e]+.12*(z[d]-z[e]):z[d],cap=140*m1*Math.sqrt(Math.max(1,S.W.hill/.04)),F=.9*(z[c]-lo);if(F<9*m1)continue;const k=G<9?1:Math.min(3,Math.ceil(F/cap)),one=Math.min(F/k,cap*(G<9?1:1.5));z[d]=lo;fall.set(c,(k<2?[G/2]:k<3?[3,7]:[2,5,8]).map(at=>({F:one,c,at})));used[d]=used[e]=1}
+ let X=new Float32Array(M),Z=new Float32Array(M);const cells=new Set(R);for(const c of R)cells.add(down[c]);for(const c of cells){X[c]=(c%N+.5)/N*2-1;Z[c]=((c/N|0)+.5)/N*2-1}
+ for(let t=0;t<4;t++){const a=X.slice(),b=Z.slice();for(const c of R){const u=main[c],d=down[c];if(u<0)continue;a[c]=.5*X[c]+.25*(X[u]+X[d]);b[c]=.5*Z[c]+.25*(Z[u]+Z[d])}X=a;Z=b}
+ const seg=[],lines=[],wid=q=>Math.min(80,1.5+2.7*Math.sqrt(q*km2))*m1,tan=(A,c)=>{const u=main[c]<0?c:main[c],d=down[c]<0?c:down[c];return(A[d]-A[u])*.5},rnd=c=>{const v=Math.sin(c*12.9898)*43758.5453;return v-Math.floor(v)-.5};
+ for(const c of R){const d=down[c],end=down[d]<0,zd=end?(h[d]<=sea?sea-m1:Math.min(h[d],z[c])):z[d],wa=main[c]<0?.3*m1:wid(acc[c]),wb=wid(end?acc[c]:Math.max(acc[c],Math.min(acc[d],acc[c]*3))),ax=X[c],az=Z[c],bx=X[d],bz=Z[d],ta=tan(X,c),ua=tan(Z,c),tb=main[d]===c?tan(X,d):bx-ax,ub=main[d]===c?tan(Z,d):bz-az,k1=rnd(c)*.5,k2=rnd(c+.5)*.35;const pts=[],mine=fall.get(c)||[],sum=mine.reduce((q,f)=>q+f.F,0),z_=t=>z[c]-(z[c]-zd-sum)*t;
+  for(let i=0;i<=G;i++){const t=i/G,t2=t*t,t3=t2*t,p=2*t3-3*t2+1,q=t3-2*t2+t,r=3*t2-2*t3,s=t3-t2,o=k1*Math.sin(Math.PI*t)**2+k2*Math.sin(2*Math.PI*t)*Math.sin(Math.PI*t)+(G>6?.05*Math.sin(t*Math.PI*6+k1*20)*Math.sin(Math.PI*t):0);pts.push([p*ax+q*ta+r*bx+s*tb-(bz-az)*o,p*az+q*ua+r*bz+s*ub+(bx-ax)*o,z_(t)-mine.reduce((q,f)=>q+(i>f.at?f.F:0),0),wa+(wb-wa)*t])}
+  for(let n=mine.length-1;n>=0;n--){const f=mine[n],k=f.at,a=pts[k],g=pts[k+1],l=Math.hypot(g[0]-a[0],g[1]-a[1])||1,wide_=a[3];f.x=a[0];f.z=a[1];f.dx=(g[0]-a[0])/l;f.dz=(g[1]-a[1])/l;f.w=Math.max(Math.min(wide_*.9,f.F*.22+4*m1),2.2*m1);
+   f.r=1/(.9+4*Math.max(wide_,f.w)/m1/UNIT+1.7*Math.sqrt(f.F/m1/UNIT/.33*(tile?1:2.5**(S.W.km-4))));f.top=a[2];f.bot=f.top-f.F;a[3]=f.w;g[3]=Math.max(f.w*1.6,g[3]);pts.splice(k+1,0,[a[0]+f.dx*1.2*m1,a[1]+f.dz*1.2*m1,f.bot,f.w*1.25]);for(let q=n;q<mine.length;q++)mine[q].cut=(q===n?k:mine[q].cut+1)}
+  lines.push([c,pts,mine])}
+ // Each stretch of river knows the nearest cliff up and down its course.
+ const upF=c=>{for(let i=0,u=c;i<5&&u>=0;i++,u=main[u])if(fall.has(u))return fall.get(u).at(-1);return null},none=[0,0,0,0],byCell=new Map(),ok=(h,q,a,g)=>h&&[a,g].every(p=>q*((p[0]-h.x)*h.dx+(p[1]-h.z)*h.dz)>=-.2*m1),pl=u=>u?[u.x+u.dx*.6*m1,u.z+u.dz*.6*m1,u.dx*u.r,u.dz*u.r,u.F]:none;
+ for(const[c,pts,mine]of lines){let U=null,V=null;for(let e=c,i=0;i<3&&e>=0&&!U;i++,e=down[e])U=main[e]>=0?upF(main[e]):null;for(let e=down[c],i=0;i<5&&e>=0;i++,e=down[e])if(fall.has(e)){V=fall.get(e)[0];break}
+  const S_=[];
+  for(let i=1;i<pts.length;i++){const a=pts[i-1],g=pts[i],u=mine.findLast(f=>i>f.cut+1)||U,v=mine.find(f=>i<=f.cut)||V,step=mine.some(f=>i===f.cut+1);S_.push({a,g,step,U:pl(!step&&ok(u,1,a,g)?u:null),V:pl(!step&&ok(v,-1,a,g)?v:null)})}
+  byCell.set(c,S_)}
+ // Side streams respect the cliffs of the river they run beside, too.
+ {const R5=5*m1*UNIT*(tile?1:2.5**(S.W.km-4)),grid=new Map(),at=(x,z)=>Math.floor(x/R5)+','+Math.floor(z/R5);for(const f of[...[...fall.values()].flat(),...(tile?.falls||[])]){const k=at(f.x,f.z);grid.has(k)?grid.get(k).push(f):grid.set(k,[f])}
+  if(grid.size)for(const Q of byCell.values())for(const q of Q){if(q.step||q.U!==none&&q.V!==none)continue;const{a,g}=q,x=(a[0]+g[0])/2,z=(a[1]+g[1])/2;let bu=R5,bv=R5,U=null,V=null;for(let j=-1;j<2;j++)for(let i=-1;i<2;i++)for(const f of grid.get(at(x+i*R5,z+j*R5))||[]){const l=Math.hypot(f.x-x,f.z-z);if(l<bu&&ok(f,1,a,g)){bu=l;U=f}if(l<bv&&ok(f,-1,a,g)){bv=l;V=f}}
+   if(q.U===none&&U)q.U=pl(U);if(q.V===none&&V)q.V=pl(V)}}
+ const K1=m1*UNIT,tall=Math.max(.5,S.W.hill/.04),vs=tile?1:2.5**(S.W.km-4),reach=G>6?2:4;
+ const limit=(p,q)=>{const{a,g,U}=q,dx=g[0]-a[0],dz=g[1]-a[1],L2=dx*dx+dz*dz,ln=Math.sqrt(L2),ex=p[0]-a[0],ez=p[1]-a[1],tt=(ex*dx+ez*dz)/(L2||1e-30),t=clamp(tt,0,1),x=Math.hypot(ex-dx*t,ez-dz*t)-(a[3]+(g[3]-a[3])*t);let sl=(a[2]-g[2])/(ln||1e-15);if(sl>1.5)sl=0;const b=clamp((tt-t)*ln,-3*K1,3*K1),y=Math.max(x/K1,0);
+  let h=a[2]+(g[2]-a[2])*t-sl*b+(1e-4+(.1+1.3*Math.min(sl,1))*y+.33*y*y/vs)*tall*K1+(.02+.2*sl)*Math.abs(b);const n=Math.hypot(U[2],U[3]);if(n){const X=p[0]-U[0],Z=p[1]-U[1],l=Math.abs(X*U[3]-Z*U[2])/K1,e=clamp((1-l)/.55,0,1);const bh=-(X*U[2]+Z*U[3])/n;if(bh>0)h+=(bh+1.5*m1+U[4]/36)*e*e*(3-2*e)*36}return h};
+ for(let r_=R.length-1;r_>=0;r_--){const c=R[r_],Q=byCell.get(c),near=[];for(let e=down[c],i=0;i<reach&&byCell.has(e);i++,e=down[e])near.push(...byCell.get(e));if(byCell.has(down[c]))Q.at(-1).g[2]=Math.min(Q.at(-1).g[2],byCell.get(down[c])[0].a[2]);
+  for(const q of near)Q.at(-1).g[2]=Math.min(Q.at(-1).g[2],limit(Q.at(-1).g,q));for(let i=Q.length-1;i>=0;i--){const p=Q[i].a;let v=Math.max(p[2],Q[i].g[2]);for(let j=i;j<Q.length;j++)if(!Q[j].step)v=Math.min(v,limit(p,Q[j]));for(const q of near)if(!q.step)v=Math.min(v,limit(p,q));p[2]=Math.max(v,Q[i].g[2])}
+  for(const f of fall.get(c)||[]){f.top=Q[f.cut].a[2];f.bot=Q[f.cut].g[2];f.F=f.top-f.bot}}
+ for(const Q of byCell.values())for(const{a,g,U,V}of Q)seg.push(a[0],a[1],g[0],g[1],a[2],g[2],a[3],g[3],...U.slice(0,4),...V.slice(0,4));
+ const falls=[...fall.values()].flat().filter(f=>f.F>2*m1).sort((a,b)=>b.F*Math.sqrt(b.w)-a.F*Math.sqrt(a.w));
+ if(tile){const{x,y,k,B}=tile,px=v=>x+v/k,pz=v=>y+v/k,h_=v=>(v+B)/k;for(let i=0;i<seg.length;i+=16){for(const j of[0,2])seg[i+j]=px(seg[i+j]),seg[i+j+1]=pz(seg[i+j+1]);seg[i+4]=h_(seg[i+4]);seg[i+5]=h_(seg[i+5]);seg[i+6]/=k;seg[i+7]/=k;for(const j of[8,12])if(seg[i+j+2]||seg[i+j+3])seg[i+j]=px(seg[i+j]),seg[i+j+1]=pz(seg[i+j+1])}
+  for(const f of falls){f.x=px(f.x);f.z=pz(f.z);f.top=h_(f.top);f.bot=h_(f.bot);f.F/=k;f.w/=k}const A=new Float64Array(M),C=new Float64Array(M);for(const c of cells){A[c]=px(X[c]);C[c]=pz(Z[c])}X=A;Z=C}
+ const o={seg:new Float64Array(seg),n:seg.length/16,falls,X,Z,down,vs:1};for(const f of falls)f.net=o;return o}
+/* On a large world the rivers above are only the great ones. The smaller valleys are worked out region by region, 43 km at a time, once you come close.
+   Regions lie on a fixed grid, and their streams run into the great rivers or the sea, so they are the same whichever way you arrive. */
+let tileLows=[],near_=[];const tiles=new Map(),tileLevel=()=>S.W.km-4;
+function region(i,j){const T=tileLevel(),w=2/4**T,key=[net.k,i,j].join();let t=tiles.get(key);if(t){tiles.delete(key);tiles.set(key,t);return t}
+ const P=chain([],[i*w,j*w],T).P,keep_=lows;lows=tileLows;let ok;try{ok=low(T,P)}finally{tileLows=lows;lows=keep_}if(!ok)return null;const m=tileLows[T],p=prog('read');if(!p)return null;
+ const grab_=q=>{const u=rivers.u??=target(LOW,LOW,'8'),b=new Uint8Array(LOW*LOW*4);gl.useProgram(p.o);bind(p,'tX',0,q);draw(u);gl.readPixels(0,0,LOW,LOW,gl.RGBA,gl.UNSIGNED_BYTE,b);return new Float32Array(b.buffer)};
+ const h=grab_(m.t),x=grab_(m.riv.t),k=4**T,B=Number(baseOf(T,P).B),[cx,cy]=rel(T,P).map(num),sink=new Uint8Array(LOW*LOW);for(let c=0;c<sink.length;c++)sink[c]=x[c]<1.6/LOW?1:0;
+ t=drain(h,LOW,(Math.abs(S.W.sea)<.0015?0:S.W.sea)*k-B,4**(S.W.km-T),{sink,x:cx,y:cy,k,B,falls:net.falls.map(f=>({x:(f.x-cx)*k,z:(f.z-cy)*k,dx:f.dx,dz:f.dz,r:f.r,F:f.F*k}))});tiles.set(key,t);if(tiles.size>14)tiles.delete(tiles.keys().next().value);return t}
+function regions(n,P){const T=tileLevel();if(T<1||n<=T)return[];const w=2/4**T,[x,y]=rel(n,P).map(num),e=1.02/4**n+5/4**S.W.km,o=[],m=Math.floor(4**T/2);for(let j=Math.round((y-e)/w);j<=Math.round((y+e)/w);j++)for(let i=Math.round((x-e)/w);i<=Math.round((x+e)/w);i++)if(Math.abs(i)<=m&&Math.abs(j)<=m){const t=region(i,j);if(!t)return null;o.push(t)}return o}
+const nets=()=>net?[net,...near_]:[],allFalls=()=>nets().flatMap(t=>t.falls)
+let rivA,rivB,rivD,edges,rivBuf=new Float32Array(16*4096);
+// Draws the rivers that cross map n: distance to the bank, water level and width, for every point near one.
+function channel(t,n,P){const p=prog('riv',RIVF,RIVV);if(!p)return false;for(const q of[0,1])if(q?!edges:!t.riv){const u=target(LOW,LOW,0,1);if(q)edges=u;else t.riv=u;rivD??=(()=>{const d=gl.createRenderbuffer();gl.bindRenderbuffer(gl.RENDERBUFFER,d);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,LOW,LOW);return d})();gl.bindFramebuffer(gl.FRAMEBUFFER,u.f);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,rivD)}
+ const k=4**n,u1=4**(n-S.W.km),px3=6/LOW,[x,y]=rel(n,P).map(num),B=Number(baseOf(n,P).B),sets=[net,...regions(n,P)].map(t=>{const A=t.seg,inf=Math.max(5*t.vs*u1,px3);let m=0;for(let i=0;i<A.length;i+=16){const ax=(A[i]-x)*k,az=(A[i+1]-y)*k,bx=(A[i+2]-x)*k,bz=(A[i+3]-y)*k,e=1+inf+A[i+7]*k;if(Math.min(ax,bx)>e||Math.max(ax,bx)<-e||Math.min(az,bz)>e||Math.max(az,bz)<-e)continue;
+  if(m+16>rivBuf.length){const b=new Float32Array(rivBuf.length*2);b.set(rivBuf);rivBuf=b}rivBuf.set([ax,az,bx,bz,A[i+4]*k-B,A[i+5]*k-B,A[i+6]*k,A[i+7]*k,...[8,12].flatMap(j=>A[i+j+2]||A[i+j+3]?[(A[i+j]-x)*k,(A[i+j+1]-y)*k,A[i+j+2],A[i+j+3]]:[0,0,0,0])],m);m+=16}
+ return{a:rivBuf.slice(0,m),n:m/16,inf,vs:t.vs,carve:5*t.vs*u1>=px3}});
+ if(!rivA){rivA=gl.createVertexArray();rivB=gl.createBuffer();gl.bindVertexArray(rivA);gl.bindBuffer(gl.ARRAY_BUFFER,rivB);for(const i of[0,1,2,3]){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,4,gl.FLOAT,false,64,16*i);gl.vertexAttribDivisor(i,1)}}
+ gl.bindVertexArray(rivA);gl.bindBuffer(gl.ARRAY_BUFFER,rivB);gl.viewport(0,0,LOW,LOW);gl.depthMask(true);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LESS);gl.useProgram(p.o);set(p,{uKw:4**(S.W.km-n),uTall:Math.max(.5,S.W.hill/.04)});
+ // Pass 0: the nearest river. Passes 1 and 2: the tightest upper and lower limit that any river sets for the land, so that valleys join smoothly.
+ for(const q of[0,1,2]){gl.bindFramebuffer(gl.FRAMEBUFFER,(q?edges:t.riv).f);if(q<2)gl.clearBufferfv(gl.COLOR,0,q?[2e4,0,-2e4,0]:[1e3,0,0,0]);gl.clearBufferfv(gl.DEPTH,0,[1]);if(q)gl.colorMask(q<2,q<2,q>1,q>1);for(const t of sets)if(t.n&&(!q||t.carve)){if(sets.length>1||!q)gl.bufferData(gl.ARRAY_BUFFER,t.a,gl.DYNAMIC_DRAW);set(p,{uPass:q,uInf:t.inf,uVs:t.vs});gl.drawArraysInstanced(gl.TRIANGLES,0,6,t.n)}}
+ gl.colorMask(true,true,true,true);gl.disable(gl.DEPTH_TEST);
+ gl.bindVertexArray(vao);return true}
+/* ---------- trees, bushes, grass and rocks ---------- */
+// Pictures of plants, painted once. Red and green hold the way each leaf faces, blue its brightness (dark: bark, bright: petals).
+let atlasT=null;function atlas(){if(atlasT)return atlasT;const C=256,cs=document.createElement('canvas');cs.width=8*C;cs.height=5*C;const g=cs.getContext('2d',{willReadFrequently:true});let sd=7;const R=()=>{sd=sd*16807%2147483647;return sd/2147483647},U=(a,b)=>a+(b-a)*R();
+ const col=(nx,ny,l)=>{const q=Math.max(1,Math.hypot(nx,ny)/.95);return`rgb(${(nx/q*.5+.5)*255|0},${(ny/q*.5+.5)*255|0},${l*255|0})`},line=(x,y,a,b,w,c)=>{g.strokeStyle=c;g.lineWidth=w;g.beginPath();g.moveTo(x,y);g.lineTo(a,b);g.stroke()};g.lineCap='round';
+ const cell=(i,j,f)=>{g.save();g.beginPath();g.rect(i*C+3,j*C+3,C-6,C-6);g.clip();g.translate(i*C,j*C);f(i);g.restore()};
+ const limb=(x,y,a,b,w)=>{line(x,y,a,b,w,col(-.5,.1,.09));line(x+w*.18,y,a+w*.1,b,w*.5,col(.4,.2,.16))};
+ // a tuft of leaves: dark inside, light at the rim that looks up
+ const tuft=(x,y,r,cx,cy,cr,n,sz)=>{for(let i=0;i<n;i++){const q=Math.sqrt((i+.5)/n)*(i<n*.5?.8:1),a=R()*6.283,ux=Math.cos(a)*q,uy=Math.sin(a)*q,X=x+ux*r,Y=y+uy*r*.8,nx=.55*ux+.6*(X-cx)/cr+U(-.25,.25),ny=-.55*uy-.6*(Y-cy)/cr+.15+U(-.25,.25),l=.4+.2*i/n+.12*Math.max(0,-uy)+U(0,.14);g.fillStyle=col(nx,ny,Math.min(l,.82));g.beginPath();g.ellipse(X,Y,sz*U(.6,1.25),sz*U(.35,.7),R()*3.14,0,6.3);g.fill()}};
+ for(let i=0;i<8;i++)cell(i,0,()=>{const wide=[.92,.7,.8,1,.6,.85,.75,.95][i]*C*.46,tall=[.3,.38,.33,.24,.4,.3,.36,.27][i]*C*1.12,cx=C/2+U(-8,8),cy=6+tall+U(0,8),base=C-4,tw=U(7,11);limb(C/2,base,cx,cy+tall*.4,tw);limb(C/2-tw*.6,base,C/2,base-26,tw*.6);limb(C/2+tw*.6,base,C/2,base-22,tw*.6);
+   const B=[];for(let k=0;k<5;k++)B.push([cx+U(-.8,.8)*wide*.8,cy+tall*U(.55,1.05),U(18,30)]);for(let k=0;k<17+i%4*2;k++){const a=k*2.4,q=Math.sqrt((k+.4)/19);B.push([cx+Math.cos(a)*q*wide*.78,cy+Math.sin(a)*q*tall*.72+U(-6,6),U(.26,.4)*Math.min(wide,tall)*1.05])}for(const b of B)limb(cx,cy+tall*U(.2,.8),b[0],b[1],U(2,5));B.sort((a,b)=>b[1]-a[1]);for(const b of B)tuft(b[0],b[1],b[2],cx,cy,Math.max(wide,tall),190,U(3.4,4.6))});
+ for(let i=0;i<8;i++)cell(i,1,()=>{const w=[.24,.2,.28,.17,.22,.3,.19,.25][i]*C,base=C-4,top=6,bare_=U(12,34),lean=U(-5,5);limb(C/2,base,C/2+lean,top+4,7);const L=26+i%3*5;for(let k=L;k>=0;k--){const f=(k+.6)/L,y=top+f*(base-top-bare_),W=w*Math.pow(f,.82)*U(.78,1.12)+2,x=C/2+lean*(1-f);for(const s of[-1,1])for(let m=0;m<17;m++){const t=(m+R())/17,X=x+s*W*t,Y=y+W*.32*t*t+W*.1*t-U(0,4);line(X,Y,X+s*U(1,6),Y+U(2,8),U(1.6,3.2),col(s*(.25+.7*t)+U(-.2,.2),.35-.3*t+U(-.2,.2),Math.min(.8,.36+.3*t+U(0,.16))))}}for(let k=0;k<420;k++){const f=R(),y=top+6+f*(base-top-bare_-6),x=C/2+lean*(1-f)+U(-1,1)*(3+w*.3*f);line(x,y,x+U(-5,5),y+U(5,13),U(2,3.6),col((x-C/2)/w*2+U(-.2,.2),.25+U(-.25,.25),U(.4,.66)))}line(C/2+lean,top-2,C/2+lean,top+12,2.4,col(0,.5,.6))});
+ for(let i=0;i<3;i++)cell(i,2,()=>{const base=C-4,tx=C/2+U(-30,30),ty=U(70,84);let x=C/2,y=base;for(let k=1;k<=14;k++){const f=k/14,X=C/2+(tx-C/2)*f*f,Y=base+(ty-base)*f;limb(x,y,X,Y,9-3.5*f);x=X;y=Y}const n=13+i;for(let k=0;k<n;k++){const a=-Math.PI*(k+.5)/n+U(-.12,.12)+(k%3?0:.25),L=U(74,98);let px=tx,py=ty;for(let m=1;m<=26;m++){const t=m/26,X=tx+Math.cos(a)*L*t,Y=ty+Math.sin(a)*L*t*.8+62*t*t*(.45+Math.abs(Math.cos(a))*.55);line(px,py,X,Y,2.2,col(0,.5,.5));const l=17*Math.sin(Math.PI*Math.min(1,t*.86+.1));for(const s of[-1,1])line(X,Y,X+s*l*.32+Math.cos(a)*5,Y+l*(s<0?.55:.95),2.6,col(Math.cos(a)*.6+U(-.2,.2),.5-.6*t+U(-.2,.2),.45+.3*R()));px=X;py=Y}}});
+ cell(3,2,()=>{const go_=(x,y,a,l,w)=>{if(w<.8)return;const X=x+Math.cos(a)*l,Y=y+Math.sin(a)*l;limb(x,y,X,Y,w);for(let i=0;i<(w>5?3:2);i++)go_(X,Y,a+U(-.75,.75),l*U(.6,.85),w*.62)};go_(C/2,C-4,-1.55,62,11)});
+ for(let i=4;i<8;i++)cell(i,2,()=>{for(let k=0;k<17;k++){const x=C/2+U(-.34,.34)*C,b=(1-Math.abs(x-C/2)/(C*.46))*C*U(.05,.7);limb(C/2,C-4,x,C-20-b*.7,2);tuft(x,C-28-b*.62,U(26,42),C/2,C*.7,C*.5,150,U(4,6))}});
+ const blade=(x,h,w,b,l)=>{g.fillStyle=col(b/60+U(-.2,.2),.5,l);g.beginPath();g.moveTo(x-w,C-3);g.quadraticCurveTo(x+b*.2,C-h*.6,x+b,C-h);g.quadraticCurveTo(x+b*.2+w,C-h*.5,x+w,C-3);g.fill()};
+ for(let i=0;i<5;i++)cell(i,3,()=>{const n=i<3?60:34;for(let k=0;k<n;k++)blade(C/2+U(-.34,.34)*C,U(.35,i<3?.97:.6)*C,U(2.4,4.5),U(-46,46),.36+.4*k/n);if(i>2)for(let k=0;k<11;k++){const x=C/2+U(-.36,.36)*C,h=U(.5,.92)*C;line(x,C-4,x+6,C-h,2.4,col(0,.4,.5));for(let m=0;m<(i>3?6:14);m++){const a=m*(i>3?1.047:2.4),q=i>3?10:U(0,9);g.fillStyle=col(Math.cos(a)*.3,.6,1);g.beginPath();g.ellipse(x+6+Math.cos(a)*q,C-h+Math.sin(a)*q,i>3?7:4,i>3?5:4,a,0,6.3);g.fill()}}});
+ cell(5,3,()=>{for(let k=0;k<11;k++){const a=-Math.PI*(k+.5)/11,L=U(90,130);for(let m=0;m<24;m++){const t=m/24,x=C/2+Math.cos(a)*L*t,y=C-8+Math.sin(a)*L*1.45*t+75*t*t,l=26*(1-t)*Math.min(1,t*5)+2;for(const s of[-1,1])line(x,y,x+s*l*Math.abs(Math.sin(a))+Math.cos(a)*6,y+l*(.25+s*.5*Math.cos(a)),4*(1-t)+1.4,col(Math.cos(a)*.6,.4,.42+.35*R()))}}});
+ for(let i=6;i<8;i++)cell(i,3,()=>{const pts=[],n=11;for(let k=0;k<=n;k++){const a=Math.PI*k/n;pts.push([C/2-Math.cos(a)*C*.44*U(.86,1),C-2-Math.sin(a)*C*(i>6?.5:.72)*U(.82,1)])}g.fillStyle=col(0,.4,.45);g.beginPath();pts.forEach((p,k)=>k?g.lineTo(...p):g.moveTo(...p));g.fill();const q=[C/2+U(-20,20),C*.66];for(let k=0;k<n;k++){const a=pts[k],b=pts[k+1],mx=(a[0]+b[0])/2-C/2,my=C*.8-(a[1]+b[1])/2;g.fillStyle=col(mx/C*2,my/C*1.6,U(.35,.6));g.beginPath();g.moveTo(...a);g.lineTo(...b);g.lineTo(q[0]+U(-24,24),q[1]+U(-16,16));g.lineTo(...q);g.fill()}g.globalCompositeOperation='source-atop';for(let k=0;k<700;k++){g.fillStyle=col(U(-.6,.6),U(0,.8),U(.25,.7));g.fillRect(U(0,C),U(40,C),U(1,5),U(1,4))}g.globalCompositeOperation='source-over'});
+ for(let i=0;i<3;i++)cell(i,4,()=>{for(let k=20;k>=0;k--){const a=k*2.4,q=Math.sqrt(k/21)*C*.34;tuft(C/2+Math.cos(a)*q,C/2+Math.sin(a)*q,U(30,42),C/2,C/2,C*.5,130,U(4,5.5))}});
+ for(let i=3;i<5;i++)cell(i,4,()=>{for(let r=9;r>=0;r--)for(let k=0;k<26;k++){const a=k/26*6.283+r*.7+U(-.1,.1),q=(r+1)/10*C*.46;for(let m=0;m<4;m++){const t=.55+.45*m/4;line(C/2+Math.cos(a)*q*t,C/2+Math.sin(a)*q*t,C/2+Math.cos(a+U(-.16,.16))*q*(t+.14),C/2+Math.sin(a+U(-.16,.16))*q*(t+.14),U(2.5,4.5),col(Math.cos(a)*.7,-Math.sin(a)*.7,.75-.035*r+U(-.1,.05)))}}});
+ for(let i=5;i<7;i++)cell(i,4,()=>{for(let k=0;k<13;k++){const a=k/13*6.283+U(-.15,.15),L=C*U(.38,.47);for(let m=1;m<26;m++){const t=m/26,x=C/2+Math.cos(a)*L*t,y=C/2+Math.sin(a)*L*t,l=24*Math.sin(Math.PI*Math.min(1,t*.9+.08));for(const s of[-1,1])line(x,y,x+Math.cos(a+s*.9)*l,y+Math.sin(a+s*.9)*l,2.8,col(Math.cos(a)*.5,-Math.sin(a)*.5,.45+.3*R()))}}});
+ cell(7,4,()=>{for(let k=0;k<9;k++){const a=k*2.4;tuft(C/2+Math.cos(a)*k*8,C/2+Math.sin(a)*k*8,34,C/2,C/2,C*.45,120,5)}});
+ const im=g.getImageData(0,0,8*C,5*C),d=im.data;for(let i=0;i<d.length;i+=4)if(d[i+3]<8){d[i]=128;d[i+1]=160;d[i+2]=130;d[i+3]=0}
+ const t=gl.createTexture();gl.activeTexture(gl.TEXTURE7);gl.bindTexture(gl.TEXTURE_2D,t);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,8*C,5*C,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(d.buffer));gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAX_LOD,6);return atlasT=t}
+const CELL=.1,REACH0=coarse?9:11,GCELL=.0125,GREACH=.42;
+/* The patches of trees in view: small ones close by, and ones that hold every second, fourth, eighth tree farther off. */
+function patches(cell,reach,L,out){const c=S.wc,n=S.path.length,ks=4**(S.W.km-n),a=axes(c,WU),[x,y]=rel(n).map(v=>num(v)*4**S.W.km),px=x+c.e[0]*ks,pz=y+c.e[2]*ks,up=.6*probe[0]*ks,as=W/H/1.5,far=reach*2**L,edge=1.02*4**S.W.km;
+ const go=(ix,iz,l)=>{const w=8*2**l*cell,cx=(ix+4*2**l)*cell,cz=(iz+4*2**l)*cell,dx=cx-px,dz=cz-pz,q=Math.max(0,Math.hypot(Math.max(0,Math.abs(dx)-w/2),Math.max(0,Math.abs(dz)-w/2),up));if(q>far||Math.max(Math.abs(cx),Math.abs(cz))>edge)return;
+  const rad=w*.75+.4,h=-Math.max(up,0);let z=dx*a.f[0]+dz*a.f[2]+h*a.f[1];const s=Math.abs(dx*a.r[0]+dz*a.r[2]);if(Math.abs(c.p)<1.1&&z<-rad-Math.abs(h)||s>Math.max(0,z+rad+Math.abs(h)*.6)*as+rad*1.4)return;
+  if(l&&q<reach*2**(l-1)){const m=4*2**l;for(const[i,j]of[[0,0],[m,0],[0,m],[m,m]])go(ix+i,iz+j,l-1);return}out.push(ix,iz,2**l,(ix*cell-x)/ks,(iz*cell-y)/ks,q)};
+ const t=8*2**L,w=t*cell,i0=Math.floor((px-far)/w),i1=Math.floor((px+far)/w),j0=Math.floor((pz-far)/w),j1=Math.floor((pz+far)/w);for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++)go(i*t,j*t,L);return out}
+let cardA,cardB;function depthed(t){if(t.d)return;t.d=gl.createRenderbuffer();gl.bindRenderbuffer(gl.RENDERBUFFER,t.d);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH24_STENCIL8,t.w,t.h);gl.bindFramebuffer(gl.FRAMEBUFFER,t.f);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_STENCIL_ATTACHMENT,gl.RENDERBUFFER,t.d)}
+const world=()=>S.mode==='w'&&S.W.km>0;
+// Draws the land and remembers how far away every point is, so that hills can hide trees.
+function drawLand(t){if(world()){depthed(t);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.ALWAYS);gl.depthMask(true)}draw(t);gl.disable(gl.DEPTH_TEST)}
+function drawCards(t,jit,seed){if(!world()||S.W.trees<=0)return;const n=S.path.length,ks=4**(S.W.km-n);if(probe[0]*ks>REACH0*4)return;const p=prog('card',CARDF,CARDV());if(!p)return;const tex=atlas();
+ const A=patches(CELL,REACH0,2,[]),G=n===S.W.km&&probe[0]<.5?patches(GCELL,GREACH,0,[]):[];fx.cards=[A.length/6*64,G.length/6*64];
+ if(!cardA){cardA=gl.createVertexArray();cardB=gl.createBuffer();gl.bindVertexArray(cardA);gl.bindBuffer(gl.ARRAY_BUFFER,cardB);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.FLOAT,false,24,0);gl.vertexAttribDivisor(0,1);gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,2,gl.FLOAT,false,24,12);gl.vertexAttribDivisor(1,1)}
+ gl.useProgram(p.o);uniforms(p);set(p,{uRes:[t.w,t.h],uJit:jit,uSeed:seed,uBio:{Tropic:1,Arctic:-1}[S.W.pal]??0});bind(p,'tA',15,tex);gl.bindFramebuffer(gl.FRAMEBUFFER,t.f);gl.viewport(0,0,t.w,t.h);gl.bindVertexArray(cardA);gl.bindBuffer(gl.ARRAY_BUFFER,cardB);
+ gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LESS);
+ const pass=(B,o,v)=>{if(!B.length)return;gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(B),gl.DYNAMIC_DRAW);set(p,o);gl.drawArraysInstanced(gl.TRIANGLES,0,64*v,B.length/6)};
+ // Shadows first, on the ground only. The stencil lets each spot be darkened once.
+ const near_=[];for(let i=0;i<A.length;i+=6)if(A[i+5]<REACH0)near_.push(...A.slice(i,i+6));
+ gl.clearBufferiv(gl.STENCIL,0,[0]);gl.enable(gl.STENCIL_TEST);gl.stencilFunc(gl.EQUAL,0,255);gl.stencilOp(gl.KEEP,gl.KEEP,gl.INCR);gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.DST_COLOR,gl.ZERO);pass(near_,{uLay:0,uCell:CELL,uReach:REACH0,uShade:1},18);gl.disable(gl.BLEND);gl.disable(gl.STENCIL_TEST);gl.depthMask(true);
+ pass(A,{uLay:0,uCell:CELL,uReach:REACH0,uShade:0},6);pass(G,{uLay:1,uCell:GCELL,uReach:GREACH,uShade:0},6);
+ gl.disable(gl.DEPTH_TEST);gl.bindVertexArray(vao)}
+/* ---------- waterfalls ---------- */
+let fallA,fallB,scene;const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+// The waterfalls in sight, nearest last: small ones only close by.
+function fallsSeen(){if(!world()||!wet()||!net||S.path.length<1)return[];const c=S.wc,n=S.path.length,k=4**n,[x,y]=rel(n).map(num),B=Number(baseOf(n).B),a=axes(c,WU),as=W/H/1.5,o=[];
+ const L=allFalls();for(let i=0;i<L.length;i++){const f=L[i],X=(f.x-x)*k,Z=(f.z-y)*k,t=f.top*k-B,b=f.bot*k-B,F=t-b,d=[X-c.e[0],(t+b)/2-c.e[1],Z-c.e[2]],D=len(d),R=F+f.w*k*2;if(D>R*130||Math.max(Math.abs(X),Math.abs(Z))>70)continue;const z=dot(d,a.f);if(z<-R||Math.abs(dot(d,a.r))>Math.max(0,z)*as+R*1.6||Math.abs(dot(d,a.u))>Math.max(0,z)/1.5+R*1.6)continue;o.push([D,X,Z,f.dx,f.dz,t,b,f.w*k,Math.abs(f.x*7919.3+f.z*3571.7)%1])}
+ return o.sort((p,q)=>q[0]-p[0]).slice(-60)}
+function drawFalls(t,list){if(!list.length)return;const p=prog('fall',FALLF,FALLV());if(!p)return;
+ if(!fallA){fallA=gl.createVertexArray();fallB=gl.createBuffer();gl.bindVertexArray(fallA);gl.bindBuffer(gl.ARRAY_BUFFER,fallB);for(const i of[0,1]){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,4,gl.FLOAT,false,32,16*i);gl.vertexAttribDivisor(i,1)}}
+ gl.useProgram(p.o);uniforms(p);set(p,{uRes:[t.w,t.h],uTime:calm?3:performance.now()/1000%2000});gl.bindFramebuffer(gl.FRAMEBUFFER,t.f);gl.viewport(0,0,t.w,t.h);gl.bindVertexArray(fallA);gl.bindBuffer(gl.ARRAY_BUFFER,fallB);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(list.flatMap(q=>q.slice(1))),gl.DYNAMIC_DRAW);
+ gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LESS);gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);for(const[k,v]of[[2,64*6],[0,192*6],[1,192*6],[3,14*6]]){set(p,{uKind:k});gl.drawArraysInstanced(gl.TRIANGLES,0,v,list.length)}
+ gl.disable(gl.BLEND);gl.depthMask(true);gl.disable(gl.DEPTH_TEST);gl.bindVertexArray(vao)}
+// The finished picture stays as it is; only the moving water is drawn on top of a copy of it, so that it keeps flowing while you look.
+let flowAt=0;function present(now){const l=fallsSeen(),cp=l.length&&prog('copy');if(!cp||!scene?.full){show(acc);return}flowAt=now;gl.useProgram(cp.o);set(cp,{uA:1});bind(cp,'tX',0,acc.t);draw(scene);drawFalls(scene,l);show(scene)}
+function keepDepth(){if(!world()||!samp.d)return;scene??=target(W,H,0,1);depthed(scene);gl.bindFramebuffer(gl.READ_FRAMEBUFFER,samp.f);gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,scene.f);gl.blitFramebuffer(0,0,W,H,0,0,W,H,gl.DEPTH_BUFFER_BIT,gl.NEAREST);scene.full=true}
+// Stand in the air downstream of a waterfall and look at it. Each press goes on to the next one, tallest and widest first.
+const beenTo=new Set();function toFall(){const F=allFalls(),id=f=>f.x+','+f.z;const luck=f=>f.F*Math.sqrt(f.w)*(.25+Math.abs(f.x*7919.3+f.z*3571.7)%1);F.sort((a,b)=>luck(b)-luck(a));if(!F?.length){hint=S.W.riv>0?'No waterfalls here. Raise Land height or Rivers.':'Turn up Rivers to get waterfalls.';touch();return}
+ mark();if(cruise)$('cruise').click();if(innerWidth<=760&&!document.body.classList.contains('bare'))bare();if(F.every(f=>beenTo.has(id(f))))beenTo.clear();const f=F.find(f=>!beenTo.has(id(f))),net=f.net,K=S.W.km,u=1/UNIT/4**K;let go_=Math.max(f.F*1.25+f.w*2.5,22*u),x=f.x+f.dx*1.2*u,z=f.z+f.dz*1.2*u,c=net.down[f.c];beenTo.add(id(f));
+ while(c>=0){const dx=net.X[c]-x,dz=net.Z[c]-z,l=Math.hypot(dx,dz);if(l>=go_||net.down[c]<0){const q=Math.min(1,go_/(l||1));x+=dx*q;z+=dz*q;break}go_-=l;x=net.X[c];z=net.Z[c];c=net.down[c]}
+ const s=copy(S),q=chain([],[x,z],K),dx=f.x-x,dz=f.z-z,up=f.F*.42+f.w*.3;s.path=q.P;s.foot=0;s.rel=1;s.v={...s.root,s:s.root.s/4**K};const y=Math.atan2(dz,dx),b=base(WU);s.wc={e:[q.c[0],900,q.c[1]],y:Math.atan2(dot([dx,0,dz],b[1]),dot([dx,0,dz],b[0])),p:.04};apply(s);pend=Math.max(up*4**K,.12);hint=''}
 let none0;function seedNone(){return(none0??=target(1,1,0,1)).t}
 function mips(t){gl.activeTexture(gl.TEXTURE7);gl.bindTexture(gl.TEXTURE_2D,t.t);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.generateMipmap(gl.TEXTURE_2D)}
 // Small copies of the wider maps. Each is drawn only from the one above it, so a saved place rebuilds exactly the same land.
-function low(n,P){const k=keyOf(n,P);if(lows[n]?.key===k)return true;if(n&&!low(n-1,P))return false;if(job&&job.k!==k+LOW)job=null;if(shown.includes(lows[n]))lows[n]=null;lows[n]??=target(LOW,LOW,0,1);lows[n].low=1;return bakeInto(lows[n],n,P)}
+function low(n,P){const k=keyOf(n,P);if(lows[n]?.key===k)return true;if(wet()&&(!rivers()||!regions(n,P)))return false;if(n&&!low(n-1,P))return false;if(job&&job.k!==k+LOW)job=null;if(shown.includes(lows[n]))lows[n]=null;lows[n]??=target(LOW,LOW,0,1);lows[n].low=1;return bakeInto(lows[n],n,P)}
 function bake(){cur??=target(MAP,MAP,0,1);wide??=target(MAP,MAP,0,1);spare??=target(MAP,MAP,0,1);const P=S.path,n=P.length;if(shown.key===keyOf(n,P)&&cur.key===shown.key&&(!n||wide.key===keyOf(n-1,P)))return true;
  if(!bakeInto(cur,n,P)||n&&!bakeInto(wide,n-1,P)||n>1&&!low(n-2,P)||n>2&&!low(n-3,P)||n>3&&!low(n-4,P)){next=null;return false}view(P);return true}
 /* ---------- on foot ---------- */
 // The walker is EYE tall in units of the map underfoot. shown: the wider maps in view, kept while new ones are drawn.
 const EYE=.02;let shown=[],spare2,ground=null,land=false,turn=false,footSp=[0,0],picking=false;
-function view(P){const n=P.length,old=shown;shown=[2,3,4].map(i=>lows[n-i]);shown.key=keyOf(n,P);old.forEach(t=>{if(t&&!shown.includes(t)&&!lows.includes(t))free(t)})}
+function view(P){const n=P.length,old=shown;shown=[2,3,4].map(i=>lows[n-i]);shown.key=keyOf(n,P);near_=wet()&&net&&regions(n,P)||[];old.forEach(t=>{if(t&&!shown.includes(t)&&!lows.includes(t))free(t)})}
 const r7=v=>+v.toFixed(7);
 // The same spot, with every map in the chain (down to depth m) centered well enough around it.
 function chain(P,c,m,lim=.42){const at=[[...c]];for(let k=P.length;k>0;k--)at.unshift([at[0][0]/4+P[k-1][0],at[0][1]/4+P[k-1][1]]);
@@ -600,7 +850,7 @@ function high(x,z){const N=ground.N,u=clamp((x*.5+.5)*N-.5,0,N-1.001),v=clamp((z
 // The ground (or sea) right below the camera, as drawn now. Null while the map is being redrawn.
 function floorY(){const c=S.wc;if(!cur||cur.key!==keyOf(S.path.length,S.path))return null;if(Math.max(Math.abs(c.e[0]),Math.abs(c.e[2]))>.99)return seaAt();if((ground?.key!==cur.key||Math.abs(ground.w-nestW())>.04)&&!dig())return null;return Math.max(high(c.e[0],c.e[2]),seaAt())}
 /* When the land settings change, the ground moves under you: keep the same height above it, or keep standing on it. */
-let seen=null,pend=null,later=null;const LANDK=['hill','rug','soft','sea','thick'],landOf=W=>Object.fromEntries(LANDK.map(k=>[k,W[k]])),landKey=()=>JSON.stringify([S.f2,S.J,S.B,S.D.it,S.W.flip,landOf(S.W)]);
+let seen=null,pend=null,later=null;const LANDK=['hill','rug','soft','sea','thick','km','riv','trees'],landOf=W=>Object.fromEntries(LANDK.map(k=>[k,W[k]])),landKey=()=>JSON.stringify([S.f2,S.J,S.B,S.D.it,S.W.flip,landOf(S.W)]);
 function watch(){if(!seen||seen.q===landKey())return;if(seen.root===JSON.stringify(S.root)&&!S.foot&&pend===null&&cur?.key===seen.key){const c=S.wc,in_=Math.max(Math.abs(c.e[0]),Math.abs(c.e[2]))<=.99;if(!in_||ground?.key===cur.key&&Math.abs(ground.w-nestW())<.04||dig())pend=Math.max(c.e[1]-Math.max(in_?high(c.e[0],c.e[2]):-1e9,seen.sea),.004)}seen=null}
 // Flying: a new map or a steep wall must never leave you inside the land.
 function stayAbove(){const c=S.wc;if(S.foot||Math.max(Math.abs(c.e[0]),Math.abs(c.e[2]))>.99||cur.key!==keyOf(S.path.length,S.path))return;if(ground?.key!==cur.key&&(probe[0]>.2||!dig()))return;const f=high(c.e[0],c.e[2])+.003;if(c.e[1]<f){c.e[1]=f;touch()}}
@@ -636,7 +886,7 @@ function stand(px_,py){const p=mainProg();if(!p||!cur||cur.key!==keyOf(S.path.le
  // a finger is wide: if the exact spot is water, take land right beside it
  for(let i=0;i<17;i++){const q=i?near*(i>8?2:1):0;px_=X+Math.cos(i*.7854)*q;py=Y+Math.sin(i*.7854)*q;gl.useProgram(p.o);uniforms(p);set(p,{uRes:[W,H],uJit:[0,0],uPick:[px_,py,1]});draw(t1);gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,b);set(p,{uPick:[0,0,0]});const v=new Float32Array(b.buffer)[0];if(!i||v>0)t=v;if(v>0||t===-1)break}
  if(!(t>0)){hint=t===-2?'That is water. Tap a spot on the land.':'That is sky. Tap a spot on the land.';touch();return}
- const c=S.wc,a=axes(c,WU),d=nrm([0,1,2].map(i=>a.f[i]*1.5+a.r[i]*px_+a.u[i]*py)),n=S.path.length,m=Math.max(4,n,n+Math.round(Math.log(.5/clamp(alt,1e-4,2))/Math.log(4))),q=chain(S.path,[c.e[0]+d[0]*t,c.e[2]+d[2]*t],m);
+ const c=S.wc,a=axes(c,WU),d=nrm([0,1,2].map(i=>a.f[i]*1.5+a.r[i]*px_+a.u[i]*py)),n=S.path.length,m=S.W.km||Math.max(4,n,n+Math.round(Math.log(.5/clamp(alt,1e-4,2))/Math.log(4))),q=chain(S.path,[c.e[0]+d[0]*t,c.e[2]+d[2]*t],m);
  if(S.root.s/4**m<minS()){hint='This is as deep as this fractal goes. Fly up a little and try again.';touch();return}
  mark();pick(false);if(innerWidth<=760&&!document.body.classList.contains('bare'))bare();if(cruise)$('cruise').click();S.foot=1;S.path=q.P;S.v=viewAt(m);c.e=[q.c[0],EYE*2,q.c[1]];c.p=-.04;land=turn=true;ground=null;next=null;fresh=0;alt=.5;phs=1;blend=1;push=0;vel=[0,0,0];footSp=[0,0];ui();touch();keep()}
 let hint='';const AHEAD='Drawing the land ahead';const pick=v=>{picking=v;hint=v?'Tap the spot where you want to stand':'';say(hint);ui()};
@@ -654,7 +904,7 @@ function levels(dt){if(S.foot){if(ground?.key!==cur.key)dig();if(land&&ground?.k
   if(n&&alt>2.2)next={up:1,P:P.slice(0,-1)};
   else if(n&&offCentre(c,P,n)){}
   else if(n&&far(c.e[0],c.e[2])>.65){const o=[r7(P[n-1][0]+x/4),r7(P[n-1][1]+y/4)];next=far(...o)<.86?{side:o,P:[...P.slice(0,-1),o]}:{up:1,P:P.slice(0,-1)}}
-  else if(alt<.95&&(probe[5]<8&&Math.abs(S.W.sea)*4**(n+1)<1.5||overLand())&&S.v.s/4>minS()){const L=n?.86:.97,o=[r7(clamp(x,-L,L)),r7(clamp(y,-L,L))];next={down:o,P:[...P,o]}}}
+  else if(alt<.95&&(probe[5]<8&&Math.abs(S.W.sea)*4**(n+1)<1.5||overLand())&&(!S.W.km||n<S.W.km)&&S.v.s/4>minS()){const L=n?.86:.97,o=[r7(clamp(x,-L,L)),r7(clamp(y,-L,L))];next={down:o,P:[...P,o]}}}
  if(!next)return;const N=next,m=N.P.length;if(N.re){recentre(N.P);return}
  if(N.up){if(m&&!bakeInto(spare,m-1,N.P)||m>1&&!low(m-2,N.P))return;shift(.25,P[n-1],baseOf(n).l);[cur,wide,spare]=[wide,spare,cur];blend=1}
  else{if(!bakeInto(spare,m,N.P))return;
@@ -675,14 +925,14 @@ function doProbe(p){pf??=target(14,1,'8');if(!pb){pb=gl.createBuffer();gl.bindBu
    phones cap themselves there to save power, and frames that also draw a new map don't count. It never gets blurrier than floor(). */
 let pace=30,baked=false;const floor=()=>S.mode==='3'?.34:.45;
 let MAXN=20;let W=1,H=1,quick,samp,acc,scale=.6,tile=0,row=0,n=0,dirty=true,lastMove=0,wasMove=false,prev=0,want=[];
-function size(){const d=Math.min(devicePixelRatio||1,2);let w=stage.clientWidth*d,h=stage.clientHeight*d;const k=Math.min(1,Math.sqrt((coarse?1.5e6:2.6e6)/(w*h)));w=Math.max(2,Math.round(w*k));h=Math.max(2,Math.round(h*k));if(w===W&&h===H&&quick)return;W=w;H=h;cv.width=W;cv.height=H;[quick,samp,acc].forEach(free);quick=target(W,H,0,1);samp=target(W,H);acc=target(W,H);tile=W*H*.12;touch()}
+function size(){const d=Math.min(devicePixelRatio||1,2);let w=stage.clientWidth*d,h=stage.clientHeight*d;const k=Math.min(1,Math.sqrt((coarse?1.5e6:2.6e6)/(w*h)));w=Math.max(2,Math.round(w*k));h=Math.max(2,Math.round(h*k));if(w===W&&h===H&&quick)return;W=w;H=h;cv.width=W;cv.height=H;[quick,samp,acc,scene].forEach(free);scene=null;quick=target(W,H,0,1);samp=target(W,H);acc=target(W,H);tile=W*H*.12;touch()}
 const touch=()=>{dirty=true;n=0;row=0;lastMove=performance.now()};
 const jit=i=>{const f=(b)=>{let r=0,q=1,k=i;while(k){q/=b;r+=q*(k%b);k=Math.floor(k/b)}return r-.5};return[f(2),f(3)]};
 function show(t,w,h,cw=W,ch=H){const p=prog('post',HEAD+POST);if(!p)return;gl.useProgram(p.o);set(p,{uRes:[cw,ch],uExp:S.mode==='3'?S.L.exp:S.mode==='w'?S.W.exp:1,uVig:S.mode==='3'?.9:S.mode==='w'?.25:0});bind(p,'tX',0,t.t);gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,W,H);
  gl.drawArrays(gl.TRIANGLES,0,3)}
 let copyP;
 let zt=0;function readout(now){if(now-zt<150)return;zt=now;const m=S.mode==='3'?1/S.cam.s:(S.mode==='w'?S.root.s:[1.3,1.25,1.5,3][S.f2])/S.v.s,e=Math.floor(Math.log10(m)),lim=S.mode==='3'?S.cam.s<=lim3()*1.01:S.v.s<=minS()*1.01;
- $('zoom').textContent=m<1.05?'':'Zoom '+(m<1e4?Math.round(m*10)/10+'×':m<1e6?Math.round(m).toLocaleString()+'×':'10'+String(e).replace(/\d/g,d=>'⁰¹²³⁴⁵⁶⁷⁸⁹'[d])+'×')+(lim?', the deepest this one goes':'')}
+ $('zoom').textContent=m<1.05?'':'Zoom '+(m<1e4?Math.round(m*10)/10+'×':m<1e6?Math.round(m).toLocaleString()+'×':'10'+String(e).replace(/\d/g,d=>'⁰¹²³⁴⁵⁶⁷⁸⁹'[d])+'×')+(lim?', the deepest this one goes':'')+(world()&&m>=1.05?'\n'+(q=>q<1000?Math.max(1,Math.round(q))+' m up':(q/1000).toFixed(1)+' km up')((S.foot?EYE:alt)*UNIT*4**(S.W.km-S.path.length)):'')}
 function frame(now){requestAnimationFrame(frame);readout(now);const dt=Math.min(now-prev,250);prev=now;if(fx.hold)return;move(dt/1000);size();step(now,dt)}
 function step(now,dt){
  const p=mainProg();prog('post',HEAD+POST);if(!p){if(!progs[S.mode==='3'?key3():S.mode]?.bad)say('Building the '+(S.mode==='3'?F3[S.f3].name:S.mode==='2'?'2D fractal':'islands')+' shader');return false}
@@ -695,14 +945,14 @@ function step(now,dt){
  if(moving){if(wasMove&&dirty){if(!baked){pace+=(dt-pace)*.2;if(pace>50){scale=Math.max(floor(),scale*.93);pace=42}else if(pace<37)scale=Math.min(1,scale*1.03)}baked=false}
   if(dirty){uniforms(p);const w=Math.max(2,Math.round(W*scale)),h=Math.max(2,Math.round(H*scale));
    if(!quick||quick.w!==w||quick.h!==h){if(quick&&Math.abs(quick.w-w)<W*.04&&quick.w<=W){}else{free(quick);quick=target(w,h,0,1)}}
-   gl.useProgram(p.o);uniforms(p);set(p,{uRes:[quick.w,quick.h],uJit:[0,0],uSeed:1});draw(quick);if(S.mode!=='2'||cruise)doProbe(p);show(quick);tile=Math.max(quick.w*quick.h,W*8)}
+   gl.useProgram(p.o);uniforms(p);set(p,{uRes:[quick.w,quick.h],uJit:[0,0],uSeed:1});drawLand(quick);drawCards(quick,[0,0],1);drawFalls(quick,fallsSeen());gl.useProgram(p.o);if(S.mode!=='2'||cruise)doProbe(p);show(quick);tile=Math.max(quick.w*quick.h,W*8)}
   wasMove=dirty;dirty=false;n=0;row=0;return false}
- wasMove=false;if(n>=MAXN)return true;
+ wasMove=false;if(n&&!calm&&now-flowAt>30&&scene?.full&&fallsSeen().length){present(now);gl.useProgram(p.o)}if(n>=MAXN)return true;
  if(row||n){if(dt>60)tile*=.75;else if(dt<24)tile*=1.25}
  tile=clamp(tile,W*4,W*H);
- const h=Math.min(H-row,Math.ceil(tile/W));uniforms(p);set(p,{uRes:[W,H],uJit:n?jit(n):[0,0],uSeed:n+1});gl.enable(gl.SCISSOR_TEST);gl.scissor(0,H-row-h,W,h);draw(samp);gl.disable(gl.SCISSOR_TEST);row+=h;
- if(row>=H){row=0;copyP??=prog('copy',HEAD+'uniform sampler2D tX;uniform float uA;void main(){O=vec4(texelFetch(tX,ivec2(gl_FragCoord.xy),0).rgb,uA);}');copyP=prog('copy');if(!copyP)return false;
-  gl.useProgram(copyP.o);set(copyP,{uA:1/(n+1)});bind(copyP,'tX',0,samp.t);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);draw(acc);gl.disable(gl.BLEND);n++;show(acc)}
+ const h=Math.min(H-row,Math.ceil(tile/W));uniforms(p);set(p,{uRes:[W,H],uJit:n?jit(n):[0,0],uSeed:n+1});gl.enable(gl.SCISSOR_TEST);gl.scissor(0,H-row-h,W,h);drawLand(samp);gl.disable(gl.SCISSOR_TEST);row+=h;
+ if(row>=H){row=0;drawCards(samp,n?jit(n):[0,0],n+1);if(!n)keepDepth();copyP??=prog('copy',HEAD+'uniform sampler2D tX;uniform float uA;void main(){O=vec4(texelFetch(tX,ivec2(gl_FragCoord.xy),0).rgb,uA);}');copyP=prog('copy');if(!copyP)return false;
+  gl.useProgram(copyP.o);set(copyP,{uA:1/(n+1)});bind(copyP,'tX',0,samp.t);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);draw(acc);gl.disable(gl.BLEND);n++;present(now)}
  return n>=MAXN}
 /* ---------- movement ---------- */
 const keys=new Set();let stick=[0,0],cruise=false,push=0,vel=[0,0,0];
@@ -712,7 +962,7 @@ function move(dt){if(S.mode==='2'){let z=0,x=0,y=0;if(keys.has('KeyW'))y++;if(ke
  if(turnV[0]||turnV[1]){const l=Math.hypot(...turnV),g=l**.7*(store.look||.8)*dt;c.y-=turnV[0]*g*2.1;c.p=clamp(c.p+turnV[1]*g*1.5,-1.54,1.54);touch()}
  const a=axes(c,camU()),k=q=>keys.has(q)?1:0;if(S.mode==='w'&&S.foot){walk(dt,k);return}if(S.mode==='w'){alt+=(probe[0]-alt)*Math.min(1,dt*3);if(probe[0]<.004){const f=floorY();c.e[1]+=Math.max(dt*.05,f===null?0:(f+.006-c.e[1])*Math.min(1,dt*10));touch()}}let w=[k('KeyD')-k('KeyA')+stick[0],k('KeyE')-k('KeyQ'),k('KeyW')-k('KeyS')+stick[1]];
  if(cruise&&!keys.size&&!stick[0]&&!stick[1]&&!ptr.size&&!looker){w[2]=1;touch();if(S.mode==='3')aim(c,dt);else{w[2]=.75;let gx=0,gz=0;for(let i=6;i<14;i++){const q=(i-6)*Math.PI/4;gx-=probe[i]*Math.cos(q);gz-=probe[i]*Math.sin(q)}
-  if(Math.hypot(gx,gz)>1e-3*probe[0]){const wy=Math.atan2(gz,-gx);c.y+=Math.atan2(Math.sin(wy-c.y),Math.cos(wy-c.y))*Math.min(1,dt*.9)}const D=probe[5]+.8*probe[0],Y=c.e[1]-landU().uSea;c.p+=((D>12&&overLand()?-.5:clamp(clamp(.35-1.5*probe[0]/D,0,.35)-Math.atan2(Y,D),-.9,.3))-c.p)*Math.min(1,dt*2)}}
+  if(Math.hypot(gx,gz)>1e-3*probe[0]){const wy=Math.atan2(gz,-gx);c.y+=Math.atan2(Math.sin(wy-c.y),Math.cos(wy-c.y))*Math.min(1,dt*.9)}const D=probe[5]+.8*probe[0],Y=c.e[1]-landU().uSea;c.p+=((S.W.km&&S.path.length>=S.W.km?clamp((.5-probe[0])*1.5,-.5,.4):D>12&&overLand()?-.5:clamp(clamp(.35-1.5*probe[0]/D,0,.35)-Math.atan2(Y,D),-.9,.3))-c.p)*Math.min(1,dt*2)}}
  const d=clamp(probe[0],S.mode==='w'?.004:3e-5,.6),ahead=(probe[1]+probe[2]+probe[3]+probe[4])/4,sp=Math.max(d,Math.min(ahead*.5,d*4))*S.spd*(k('ShiftLeft')+k('ShiftRight')?6:2)*(S.mode==='w'&&next?.down?clamp((Math.min(alt,probe[0])-.2)/.25,.03,1):1); // wait for the finer map rather than outrun it
  for(let i=0;i<3;i++)vel[i]+=(w[i]*sp-vel[i])*Math.min(1,dt*7);
  const lim=d*.6/Math.max(dt,.001),v0=len(vel);if(v0>lim)vel=vel.map(q=>q*lim/v0);
@@ -795,16 +1045,19 @@ const SC=[
 ];
 
 /* ---------- interface ---------- */
-const undo=[];let store={};try{store=JSON.parse(localStorage.getItem('fractal-explorer')||'{}')}catch{}
+const undo=[];let store={};try{store=JSON.parse(localStorage.getItem('fractal-explorer-trees')||'{}')}catch{}
 const mark=()=>{undo.push(JSON.stringify(S));if(undo.length>60)undo.shift()};
-let kt;const keep=()=>{clearTimeout(kt);kt=setTimeout(()=>{store.last=S;if(S.mode==='w'&&!later){const k=isle(S);store.land=[[k,landOf(S.W)],...(Array.isArray(store.land)?store.land:[]).filter(a=>a[0]!==k)].slice(0,30)}try{localStorage.setItem('fractal-explorer',JSON.stringify(store))}catch{}},400)};
+let kt;const keep=()=>{clearTimeout(kt);kt=setTimeout(()=>{store.last=S;if(S.mode==='w'&&!later){const k=isle(S);store.land=[[k,landOf(S.W)],...(Array.isArray(store.land)?store.land:[]).filter(a=>a[0]!==k)].slice(0,30)}try{localStorage.setItem('fractal-explorer-trees',JSON.stringify(store))}catch{}},400)};
 const isO=o=>o&&typeof o==='object'&&!Array.isArray(o);
 // Accept only values with the shape and type that the defaults have, so a damaged code cannot break the page.
 function fit(d,s){if(Array.isArray(d))return Array.isArray(s)&&s.length===d.length&&s.every(v=>Number.isFinite(v))?[...s]:copy(d);if(isO(d)){const o={};for(const k in d)o[k]=fit(d[k],s?.[k]);return o}return typeof s===typeof d&&(typeof d!=='number'||Number.isFinite(s))?s:d}
 const DEF=copy(S);
 const DN=/^-?\d{1,4}(\.\d{0,340})?$/;
-function clean(s){const o=fit(DEF,s);{const c=s?.cam||{},E=Array.isArray(c.E)?c.E:Array.isArray(c.e)&&c.e.every(Number.isFinite)?c.e.map(v=>dec(small(v))):DEF.cam.E;o.cam.E=E.length===3&&E.every(v=>DN.test(v))?[...E]:[...DEF.cam.E];o.cam.s=o.cam.s>0?clamp(o.cam.s,LIM[o.f3]||1e-290,1):1}if(!F3[o.f3])o.f3='box';if(!'32w'.includes(o.mode)||o.mode.length!==1)o.mode='3';if(!PAL3[o.L.pal])o.L.pal='Bone';if(!PAL2[o.D.pal])o.D.pal='Bone';if(!PALW[o.W.pal])o.W.pal='Tropic';o.f2=clamp(Math.round(o.f2),0,3);for(const w of['v','root'])for(const k of'xy')if(!/^[+-]?\d{1,3}(\.\d{0,340})?(e[+-]?\d{1,2})?$/i.test(o[w][k]))o[w][k]='0';for(const f in F3){o.P[f][0]=clamp(Math.round(o.P[f][0]),F3[f].it[0],F3[f].it[1]);F3[f].p.forEach((q,i)=>o.P[f][i+1]=clamp(o.P[f][i+1],q[1],q[2]))}o.D.it=clamp(o.D.it,50,1500);o.v.s=clamp(o.v.s,MIN2[o.f2],3);o.root.s=clamp(o.root.s,MIN2[o.f2],3);const q=s?.path;o.path=Array.isArray(q)&&q.length<485&&q.every(a=>Array.isArray(a)&&a.length===2&&a.every(v=>Number.isFinite(v)&&Math.abs(v)<=1))?q.map(a=>[...a]):[];if(Math.abs(Math.log(o.v.s/o.root.s*4**o.path.length))>.01){o.root={...o.v};o.path=[]}o.rel=s?.rel===1||!o.path.length?1:0;o.foot=o.foot&&o.mode==='w'&&o.path.length>3?1:0;return o}
-const apply=s=>{S=clean(s);vel=[0,0,0];push=slip=0;probe.fill(.05);alt=S.mode==='w'?clamp(S.wc.e[1],.05,2):.2;fresh=S.mode==='w'&&!S.foot?2:0;if(S.foot){alt=.5;phs=1}ground=null;land=false;seen=pend=later=null;picking=false;hint='';footSp=[0,0];blend=1;next=null;goal=null;ui();touch();keep()};
+function clean(s){const o=fit(DEF,s);{const c=s?.cam||{},E=Array.isArray(c.E)?c.E:Array.isArray(c.e)&&c.e.every(Number.isFinite)?c.e.map(v=>dec(small(v))):DEF.cam.E;o.cam.E=E.length===3&&E.every(v=>DN.test(v))?[...E]:[...DEF.cam.E];o.cam.s=o.cam.s>0?clamp(o.cam.s,LIM[o.f3]||1e-290,1):1}if(!F3[o.f3])o.f3='box';if(!'32w'.includes(o.mode)||o.mode.length!==1)o.mode='3';if(!PAL3[o.L.pal])o.L.pal='Bone';if(!PAL2[o.D.pal])o.D.pal='Bone';if(!PALW[o.W.pal])o.W.pal='Tropic';o.f2=clamp(Math.round(o.f2),0,3);for(const w of['v','root'])for(const k of'xy')if(!/^[+-]?\d{1,3}(\.\d{0,340})?(e[+-]?\d{1,2})?$/i.test(o[w][k]))o[w][k]='0';for(const f in F3){o.P[f][0]=clamp(Math.round(o.P[f][0]),F3[f].it[0],F3[f].it[1]);F3[f].p.forEach((q,i)=>o.P[f][i+1]=clamp(o.P[f][i+1],q[1],q[2]))}o.D.it=clamp(o.D.it,50,1500);o.v.s=clamp(o.v.s,MIN2[o.f2],3);o.root.s=clamp(o.root.s,MIN2[o.f2],3);const q=s?.path;o.path=Array.isArray(q)&&q.length<485&&q.every(a=>Array.isArray(a)&&a.length===2&&a.every(v=>Number.isFinite(v)&&Math.abs(v)<=1))?q.map(a=>[...a]):[];if(Math.abs(Math.log(o.v.s/o.root.s*4**o.path.length))>.01){o.root={...o.v};o.path=[]}o.rel=s?.rel===1||!o.path.length?1:0;o.W.km=[0,4,5,6].includes(o.W.km)?o.W.km:6;o.W.trees=clamp(o.W.trees,0,1);o.W.riv=clamp(o.W.riv,0,1);o.foot=o.foot&&o.mode==='w'&&o.path.length>3?1:0;return o}
+/* With a real-world scale the land ends at one zoom level. A place saved deeper than that opens right above the same spot, and a walker is always at that level. */
+function toScale(){const K=S.W.km,c=S.wc,e=c.e;if(S.mode!=='w'||!K||S.path.length<=K&&(!S.foot||S.path.length===K))return null;let up=1;while(S.path.length>K){const o=S.path.pop();e[0]=e[0]/4+o[0];e[2]=e[2]/4+o[1];up/=4}
+ if(S.path.length<K){const q=chain(S.path,[e[0],e[2]],K);S.path=q.P;e[0]=q.c[0];e[2]=q.c[1]}S.v=viewAt(K);S.rel=1;e[1]=S.foot?EYE*2:900;return S.foot?null:.3}
+const apply=s=>{S=clean(s);const up_=toScale();vel=[0,0,0];push=slip=0;probe.fill(.05);alt=S.mode==='w'?clamp(S.wc.e[1],.05,2):.2;fresh=S.mode==='w'&&!S.foot?2:0;if(S.foot){alt=.5;phs=1}ground=null;land=false;seen=pend=later=null;if(up_)pend=up_;picking=false;hint='';footSp=[0,0];blend=1;next=null;goal=null;ui();touch();keep()};
 /* The whole island, seen from high enough to fit the shape of the screen. An island made from a very deep spot goes back to the whole fractal. */
 function home(){const R=stage.clientWidth/Math.max(1,stage.clientHeight)||1,d=1.6/Math.min(R,1.2);
  if(S.root.s<.01)S.root={x:['-0.6','0','-0.4','0'][S.f2],y:['0','0','-0.5','0'][S.f2],s:[1.3,1.25,1.5,3][S.f2]};
@@ -833,7 +1086,7 @@ function ui(){for(const[k,i]of[['3','t3'],['2','t2'],['w','tw']])$(i).setAttribu
   
   if(S.mode==='2'){src();c0.append(el('div',{className:'acts'},el('button',{textContent:'Turn this view into islands',onclick(){mark();S.mode='w';S.wc=copy(DEF.wc);S.foot=0;S.path=[];S.root={...S.v};blend=1;next=null;probe.fill(.2);ui();touch();keep()}})));
    const D=S.D;select(b,'Colors',Object.keys(PAL2).map(k=>[k,k]),D.pal,v=>D.pal=v);slider(b,'Color bands',.2,5,()=>D.cyc,v=>D.cyc=v,{log:1});slider(b,'Color shift',0,1,()=>D.shift,v=>D.shift=v);slider(b,'Edge shading',0,1,()=>D.lines,v=>D.lines=v);slider(b,'Detail',50,1500,()=>D.it,v=>D.it=v,{log:1,int:0})}
-  else{const Q=S.W;src();slider(c0,'Land height',.01,.4,()=>Q.hill,v=>Q.hill=v,{step:.01});slider(c0,'Smoothness',0,1,()=>Q.soft,v=>Q.soft=v);slider(a,'Ruggedness',0,1,()=>Q.rug,v=>Q.rug=v);slider(a,'Sea level',-.03,.12,()=>Q.sea,v=>Q.sea=v);slider(a,'Width of thin strands',.001,.03,()=>Q.thick,v=>Q.thick=v);
+  else{const Q=S.W;src();slider(c0,'Land height',.01,.4,()=>Q.hill,v=>Q.hill=v,{step:.01});slider(c0,'Smoothness',0,1,()=>Q.soft,v=>Q.soft=v);if(Q.km){slider(c0,'Trees',0,1,()=>Q.trees,v=>Q.trees=v<.02?0:v);slider(c0,'Rivers',0,1,()=>Q.riv,v=>Q.riv=v<.02?0:v)}if(Q.km&&Q.riv>0)c0.append(el('div',{className:'acts'},el('button',{textContent:'Go to a waterfall',onclick:toFall})));select(a,'World size',[[6,'Continent, 700 km across'],[5,'Large island, 170 km'],[4,'Small island, 40 km'],[0,'Endless zoom, no trees or rivers']],Q.km,v=>{const s=copy(S);s.W.km=+v;if(s.foot&&!+v)s.foot=1;apply(s)});slider(a,'Ruggedness',0,1,()=>Q.rug,v=>Q.rug=v);slider(a,'Sea level',-.03,.12,()=>Q.sea,v=>Q.sea=v);slider(a,'Width of thin strands',.001,.03,()=>Q.thick,v=>Q.thick=v);
    const c=el('input',{type:'checkbox',id:'flip',checked:Q.flip});c.onchange=()=>{mark();Q.flip=c.checked;touch();keep()};a.append(el('label',{className:'c'},c,'Swap land and water'));
    a.append(el('div',{className:'acts'},el('button',{textContent:'Pick another area on the 2D map',onclick(){mark();S.mode='2';ui();touch();keep()}})));
    select(b,'Colors',Object.keys(PALW).map(k=>[k,k]),Q.pal,v=>Q.pal=v);slider(b,'Brightness',.3,3,()=>Q.exp,v=>Q.exp=v,{log:1});slider(b,'Fade distance',.2,12,()=>Q.fade,v=>Q.fade=v,{log:1});slider(b,'Sun direction',-180,180,()=>Q.sy,v=>Q.sy=v);slider(b,'Sun height',2,85,()=>Q.sh,v=>Q.sh=v);slider(b,'Clouds',0,1,()=>Q.cloud,v=>Q.cloud=v);}}
@@ -877,7 +1130,7 @@ let dl=null;const inViewer=!!window.claude?.use;if(inViewer){$('image').hidden=t
 $('image').onclick=()=>{show(n?acc:quick);cv.toBlob(async b=>{if(!b)return;const name='fractal.png';if(dl){try{await dl.save({filename:name,data:b})}catch{}}else{const a=el('a',{href:URL.createObjectURL(b),download:name});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}},'image/png')};
 /* ---------- start ---------- */
 const fx=window.fx={orb:orbit3,hold:false,move,fly:v=>{stick=[0,0];cruise=!!(v[0]||v[1])},rend:n=>MAXN=n,get S(){return S},apply,SC,step,home,stand,high,get ground(){return ground},get n(){return n},probe:()=>probe,size,touch,progs};
-function start(d){if(d?.S)S=clean(d.S);else if(store.last)S=clean(store.last);else S=clean({...copy(S),...SC.find(q=>q.name==='Green mountains').set(copy(S))});
+function start(d){if(!store.continent){store.continent=1;store.land=[];if(store.last?.W)store.last.W.km=6}if(d?.S)S=clean(d.S);else if(store.last)S=clean(store.last);else S=clean({...copy(S),...SC.find(q=>q.name==='Green mountains').set(copy(S))});
  if(!gl){say('This browser has WebGL 2 turned off, so the fractals cannot draw. Try a current Chrome, Safari or Firefox.');ui();return}
  gl.getExtension('EXT_color_buffer_float');gl.getExtension('EXT_color_buffer_half_float');par=gl.getExtension('KHR_parallel_shader_compile');vao=gl.createVertexArray();gl.bindVertexArray(vao);
  cv.addEventListener('webglcontextlost',e=>{e.preventDefault();fx.hold=true;say('The graphics chip restarted. Reload the page to continue.')});
