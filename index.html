@@ -83,7 +83,7 @@ body.deep3 #home,body:not(.isl) #walk{display:none}body.bare #panel{display:none
 <details><summary>Scene code</summary><p>Copy this scene as text, or paste one to open it.</p><textarea id="code" aria-label="Scene code"></textarea><div class="acts"><button id="copy">Copy scene code</button><button id="load">Load</button></div></details>
 <details><summary>How to move</summary>
 <p class="keys">Drag to look. W A S D to fly, E and Q for up and down, Shift to go faster, scroll to move in and out. H opens and closes the menu. Over the islands, press Walk and click the land to stand there. In 2D, drag to pan and scroll to zoom.</p>
-<p class="touch">The left stick moves you: up goes forward, down goes back. The right stick turns the view for as long as you hold it. Push further to go faster, and use both at once to steer. Anywhere else on the picture, drag with one finger to pan and pinch to move in or out. Over the islands, press Walk and tap the land to stand there. In 2D, drag to pan and pinch to zoom.</p>
+<p class="touch">The left stick moves you: up goes forward, down goes back. The right stick turns the view for as long as you hold it. Push further to go faster, and use both at once to steer. Anywhere else on the picture, slide one finger to look around, and use two fingers to pan and to pinch in or out. Over the islands, press Walk and tap the land to stand there. In 2D, drag to pan and pinch to zoom.</p>
 <p>You shrink as you get close to a surface, so there is always more detail to fly into. Press Dive to keep falling in on its own. Over the islands, fly down to the coast and finer and finer detail comes into view while the land stays where it is. Hold still and the picture sharpens.</p>
 </details>
 <details><summary>Credits and license</summary>
@@ -729,16 +729,17 @@ function pan(x,y){const s=S.v.s;S.v.x=dec(big(S.v.x)+small(x*s),digits(s));S.v.y
 function zoom(f,x,y){const s=clamp(S.v.s*f,minS(),3);const k=S.v.s-s;S.v.x=dec(big(S.v.x)+small(x*k),digits(s));S.v.y=dec(big(S.v.y)+small(y*k),digits(s));S.v.s=s;touch()}
 const pt=(x,y)=>{const r=cv.getBoundingClientRect();return[(2*(x-r.left)-r.width)/r.height,-(2*(y-r.top)-r.height)/r.height]};
 const ptr=new Map();
-// Touch: the left stick moves you, the right stick turns the view. Anywhere else one finger drags the scene along and two fingers pinch.
-let mover=null,looker=null,slip=0;const REACH=46,TIP='Left stick moves, right stick looks. Drag or pinch anywhere else.';
+// Touch: the left stick moves you, the right stick turns the view. Anywhere else one finger turns the view, and two fingers drag the scene along and pinch.
+let swipe=null;// a one-finger swipe: where it began, whether it has moved, whether a second finger ever joined
+let mover=null,looker=null,slip=0;const REACH=46,TIP='Left stick moves, right stick looks. Elsewhere, one finger looks and two pan or zoom.';
 // Only a touch that starts on a stick (or just beside it) uses it. How far you push it sets the speed.
 let turnV=[0,0];
 const tilt=(t,e)=>{let x=e.clientX-t.x,y=e.clientY-t.y;const l=Math.hypot(x,y)||1,k=Math.min(1,REACH/l),f=l<8?0:Math.min(1,(l-8)/(REACH-8))/l;t.el.firstElementChild.style.translate=`${x*k}px ${y*k}px`;return[x*f,-y*f]};
 const grab=(id,e)=>{const el=$(id),b=el.getBoundingClientRect(),x=b.left+b.width/2,y=b.top+b.height/2;if(!b.width||Math.hypot(e.clientX-x,e.clientY-y)>b.width/2+14)return null;return{id:e.pointerId,x,y,el}};
 const drop=t=>{if(t){t.el.firstElementChild.style.translate='';t.el.classList.remove('on')}};
-cv.addEventListener('pointerdown',e=>{if(hint===TIP){hint='';say('');store.tip=3;keep()}
+cv.addEventListener('pointerdown',e=>{if(hint===TIP){hint='';say('');store.tip=4;keep()}
  if(e.pointerType!=='mouse'&&S.mode!=='2'&&!picking){const m=grab('sl',e),t=m||grab('sr',e);if(t){if(m?mover:looker)return;cv.setPointerCapture(e.pointerId);if(!ptr.size&&!mover&&!looker)mark();t.el.classList.add('on');if(m){mover=t;stick=tilt(t,e)}else{looker=t;turnV=tilt(t,e)}return}}
- cv.setPointerCapture(e.pointerId);ptr.set(e.pointerId,[e.clientX,e.clientY]);cv.focus({preventScroll:true});tap=ptr.size===1?[e.clientX,e.clientY]:null;if(ptr.size===1&&!picking)mark()});
+ cv.setPointerCapture(e.pointerId);ptr.set(e.pointerId,[e.clientX,e.clientY]);cv.focus({preventScroll:true});tap=ptr.size===1?[e.clientX,e.clientY]:null;if(ptr.size===1)swipe={x:e.clientX,y:e.clientY};else swipe.two=true;if(ptr.size===1&&!picking)mark()});
 // Slide the camera sideways so that the scene follows the finger. Over the islands this keeps your height.
 function drag(mx,my){if(S.foot){push+=my*.006;slip-=mx*.006;touch();return}
  const c=cam(),x=axes(c,camU()),w=S.mode==='w',p=Math.max(probe[0],w?.004:1e-5),dn=Math.max(Math.sin(-c.p),.25),k=1.33*(w?p/dn:Math.min(probe[5],4*p,3))/stage.clientHeight;
@@ -747,7 +748,8 @@ function drag(mx,my){if(S.foot){push+=my*.006;slip-=mx*.006;touch();return}
  const m=len(v),lim=.35*p;if(m>lim)v=v.map(q=>q*lim/m);if(S.mode==='3')go3(v);else c.e=add(c.e,v);touch()}
 cv.addEventListener('pointermove',e=>{if(mover?.id===e.pointerId){stick=tilt(mover,e);return}if(looker?.id===e.pointerId){turnV=tilt(looker,e);return}
  const o=ptr.get(e.pointerId);if(!o)return;const a=[...ptr.values()],nw=[e.clientX,e.clientY];
- if(a.length===1){const dx=nw[0]-o[0],dy=nw[1]-o[1],h=stage.clientHeight;if(S.mode==='2')pan(-2*dx/h,2*dy/h);else if(e.pointerType==='mouse')look(-dx,-dy);else if(!picking||!tap||Math.hypot(nw[0]-tap[0],nw[1]-tap[1])>10)drag(dx,dy);else return}
+ if(a.length===1){const dx=nw[0]-o[0],dy=nw[1]-o[1],h=stage.clientHeight;if(S.mode==='2')pan(-2*dx/h,2*dy/h);else if(e.pointerType==='mouse')look(-dx,-dy);else if(!swipe.two){// wait for a few pixels, so that the first finger of a pinch does not nudge the view, and lifting one does not swing it
+   if(swipe.on||Math.hypot(nw[0]-swipe.x,nw[1]-swipe.y)>(picking?10:6)){if(swipe.on){const g=2.2*(store.look||.8)*h/innerHeight;look(-dx*g,-dy*g)}swipe.on=true}}}
  else{const other=a.find(q=>q!==o),l0=Math.hypot(o[0]-other[0],o[1]-other[1]),l1=Math.hypot(nw[0]-other[0],nw[1]-other[1]),mx=(nw[0]-o[0])/2,my=(nw[1]-o[1])/2;
   if(S.mode==='2'){pan(-2*mx/stage.clientHeight,2*my/stage.clientHeight);zoom(l0/l1,...pt((nw[0]+other[0])/2,(nw[1]+other[1])/2))}
   else{push+=Math.log(l1/l0)*(S.foot?4:2.2);drag(mx,my)}}
@@ -879,7 +881,7 @@ function start(d){if(d?.S)S=clean(d.S);else if(store.last)S=clean(store.last);el
  if(!gl){say('This browser has WebGL 2 turned off, so the fractals cannot draw. Try a current Chrome, Safari or Firefox.');ui();return}
  gl.getExtension('EXT_color_buffer_float');gl.getExtension('EXT_color_buffer_half_float');par=gl.getExtension('KHR_parallel_shader_compile');vao=gl.createVertexArray();gl.bindVertexArray(vao);
  cv.addEventListener('webglcontextlost',e=>{e.preventDefault();fx.hold=true;say('The graphics chip restarted. Reload the page to continue.')});
- ui();new ResizeObserver(()=>touch()).observe(stage);if(S.mode!=='2')home();if(coarse&&store.tip!==3&&S.mode!=='2')hint=TIP;requestAnimationFrame(frame)}
+ ui();new ResizeObserver(()=>touch()).observe(stage);if(S.mode!=='2')home();if(coarse&&store.tip!==4&&S.mode!=='2')hint=TIP;requestAnimationFrame(frame)}
 const hot=window.claude?.hot;hot?.snapshot?.(()=>({S}));hot?.ready?hot.ready(start):start(hot?.data);
 }
 </script>
