@@ -1,0 +1,879 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Fractal explorer</title>
+<meta name="description" content="Fly through giant 3D fractals, zoom deep into 2D ones, and explore fractal islands surrounded by ocean. Runs in your browser.">
+<meta property="og:title" content="Fractal explorer">
+<meta property="og:description" content="Fly through giant 3D fractals, zoom deep into 2D ones, and explore fractal islands surrounded by ocean. Runs in your browser.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://triplefliple.github.io/fractal-explorer/">
+<meta property="og:image" content="https://triplefliple.github.io/fractal-explorer/preview.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#15110e">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#15110e;--panel:#1d1814f2;--ink:#ece4d9;--dim:#a89c8e;--line:#3a322b;--on:#d9cbb8}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.4 "Schibsted Grotesk",system-ui,sans-serif;overflow:hidden;overscroll-behavior:none}
+#stage{position:fixed;inset:0;right:340px}
+canvas{width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline-offset:-3px}
+canvas:active{cursor:grabbing}
+button,select,input,textarea{font:inherit;color:inherit}
+button,select{min-height:44px;background:#2a231d;border:1px solid var(--line);border-radius:8px;padding:0 13px;cursor:pointer}
+button:hover,select:hover{border-color:var(--dim)}
+button[aria-pressed=true],button[aria-selected=true]{background:var(--on);color:#1a1512;border-color:var(--on)}
+:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#panel>:first-child{position:sticky;top:0;z-index:1}
+details{border-top:1px solid var(--line)}#shape,#look{padding-bottom:12px}#quick{margin-top:14px}#quick:empty{display:none}
+#panel{position:fixed;inset:0 0 0 auto;width:340px;background:var(--panel);border-left:1px solid var(--line);overflow-y:auto;padding:max(16px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) 18px;overscroll-behavior:contain}
+
+h2{font-size:15px;margin:14px 0 8px}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:0 -18px 4px;padding:12px 18px 8px;background:#1d1814}
+.chips,.acts{display:flex;flex-wrap:wrap;gap:8px}
+.acts{margin:12px 0}
+label.r{display:grid;grid-template-columns:1fr auto;align-items:center;margin-bottom:2px}
+label.r output{color:var(--dim);font-variant-numeric:tabular-nums}
+label.r input{grid-column:1/-1;width:100%;height:32px;margin:0;accent-color:var(--on);touch-action:pan-y}
+label.s{display:grid;gap:5px;margin-bottom:12px}
+label.c{display:flex;align-items:center;gap:10px;min-height:44px}
+label.c input{width:22px;height:22px;accent-color:var(--on)}
+#saved div{display:flex;gap:6px;margin-bottom:6px}#saved button:first-child{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+textarea{width:100%;min-height:66px;background:#120e0c;border:1px solid var(--line);border-radius:8px;padding:8px;font-size:16px}
+p{margin:0 0 10px;color:var(--dim)}a{color:var(--ink)}
+details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:700}
+pre{white-space:pre-wrap;font:13px/1.45 ui-monospace,monospace;color:var(--dim)}
+#msg{width:max-content;pointer-events:none;position:absolute;left:50%;top:calc(max(12px,env(safe-area-inset-top)) + 44px);translate:-50% 0;background:#1d1814e6;padding:9px 15px;border-radius:8px;max-width:88%;text-align:center}
+#msg:empty{display:none}
+#zoom{position:absolute;left:14px;top:max(14px,env(safe-area-inset-top));padding:6px 11px;border-radius:8px;background:#1d1814b3;font-variant-numeric:tabular-nums}#zoom:empty{display:none}
+/* The sticks only show where the controls are: the picture itself takes the touches. */
+.stick{position:absolute;bottom:calc(max(10px,env(safe-area-inset-bottom)) + 76px);width:112px;height:112px;border-radius:50%;border:1.5px solid #ffffff73;background:#0000002e;box-shadow:0 0 0 1px #0003;pointer-events:none;display:none;opacity:.7;transition:opacity .15s}
+.stick.on{opacity:1}
+.stick i{position:absolute;inset:33px;border-radius:50%;background:#ece4d959;border:1.5px solid #ffffff80;display:grid;place-items:center;color:#fffc}
+#sl{left:max(20px,env(safe-area-inset-left))}#sr{right:max(20px,env(safe-area-inset-right))}
+@media(pointer:coarse){.fly:not(.aim) .stick{display:block}}
+@media(max-height:500px){.stick{bottom:max(12px,env(safe-area-inset-bottom))}}
+#dock{position:absolute;left:50%;translate:-50% 0;bottom:max(10px,env(safe-area-inset-bottom));display:flex;gap:6px;width:min(460px,calc(100% - 20px));-webkit-user-select:none;user-select:none}
+#dock button{flex:1 1 0;min-width:0;display:grid;justify-items:center;align-content:center;gap:3px;height:58px;padding:0 2px;background:#1d1814cc;border-color:#ffffff1f;border-radius:12px;font-size:13px;line-height:1.1;touch-action:manipulation}
+svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.900;stroke-linecap:round;stroke-linejoin:round}
+#dock button[aria-pressed=true]{background:var(--on)}
+@media(pointer:coarse){.keys{display:none}}
+@media(pointer:fine){.touch{display:none}}
+body.deep3 #home,body:not(.isl) #walk{display:none}body.bare #panel{display:none}body.bare #stage{right:0!important;bottom:0!important}
+@media(max-width:760px){
+ #stage{right:0;bottom:50%}
+ #dock{position:fixed;z-index:2}
+ body:not(.bare) .stick{bottom:8px}
+ #panel{inset:50% 0 calc(max(10px,env(safe-area-inset-bottom)) + 66px) 0;width:auto;border-left:0;border-top:1px solid var(--line);padding-top:0}
+ #scenes{flex-wrap:nowrap;overflow-x:auto;margin:0 -18px;padding:0 18px;scrollbar-width:none}#scenes button{flex:none}
+}
+</style></head><body>
+<div id="stage"><canvas id="cv" tabindex="0" aria-label="Fractal view. Drag to look, scroll or pinch to move."></canvas>
+<div id="msg" role="status">Loading the shaders</div>
+<output id="zoom"></output><div class="stick" id="sl" aria-hidden="true"><i><svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16M9.500 6.500 12 4l2.500 2.500M9.500 17.500 12 20l2.500-2.500M6.500 9.500 4 12l2.500 2.500M17.500 9.500 20 12l-2.500 2.500"/></svg></i></div><div class="stick" id="sr" aria-hidden="true"><i><svg viewBox="0 0 24 24"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12zM12 9.200a2.800 2.800 0 1 0 .01 0z"/></svg></i></div>
+<div id="dock"><button id="cruise" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13M6 11l6 6 6-6M5 21h14"/></svg><span>Dive</span></button><button id="walk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3.200v.1M9 21l2.500-6.500L9.500 12l1-5 3 .5 2 3 2.500 1M11.500 14.500l3 2 1.500 4.500M10 7 7 9l-.5 3"/></svg><span>Walk</span></button><button id="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><span>Full view</span></button><button id="keepit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4.500L6 21z"/></svg><span>Save</span></button><button id="bare" aria-pressed="false" aria-controls="panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4"/></svg><span>Menu</span></button></div></div>
+<aside id="panel">
+<div class="tabs" role="tablist" aria-label="Fractal explorer"><button role="tab" id="tw">Islands</button><button role="tab" id="t3">3D</button><button role="tab" id="t2">2D</button></div>
+<div class="chips" id="scenes"></div>
+<div id="quick"></div>
+<h2>Saved places</h2><div id="saved"></div>
+<div class="acts"><button id="undo">Undo</button><button id="mutate">Surprise me</button><button id="image">Save image</button></div>
+<details id="dshape"><summary id="hs">Land</summary><div id="shape"></div></details>
+<details id="dlook"><summary id="hl">Light and color</summary><div id="look"></div></details>
+<details><summary>Scene code</summary><p>Copy this scene as text, or paste one to open it.</p><textarea id="code" aria-label="Scene code"></textarea><div class="acts"><button id="copy">Copy scene code</button><button id="load">Load</button></div></details>
+<details><summary>How to move</summary>
+<p class="keys">Drag to look. W A S D to fly, E and Q for up and down, Shift to go faster, scroll to move in and out. H opens and closes the menu. Over the islands, press Walk and click the land to stand there. In 2D, drag to pan and scroll to zoom.</p>
+<p class="touch">The left stick moves you: up goes forward, down goes back. The right stick turns the view for as long as you hold it. Push further to go faster, and use both at once to steer. Anywhere else on the picture, drag with one finger to pan and pinch to move in or out. Over the islands, press Walk and tap the land to stand there. In 2D, drag to pan and pinch to zoom.</p>
+<p>You shrink as you get close to a surface, so there is always more detail to fly into. Press Dive to keep falling in on its own. Over the islands, fly down to the coast and finer and finer detail comes into view while the land stays where it is. Hold still and the picture sharpens.</p>
+</details>
+<details><summary>Credits and license</summary>
+<p>The 3D formulas are adapted from <a href="https://github.com/Syntopia/FragmentariumWeb">Fragmentarium Web</a> by Mikael Hvidtfeldt Christensen. Its authors credit Buddhi and Rrrola for the Mandelbox distance estimate, Theli-at and Knighty for the Pseudo Kleinian, Kali for the Kalibox, and Buddhi and Knighty for the Menger variant.</p>
+<pre>MIT License
+Copyright (c) 2026 Mikael Hvidtfeldt Christensen
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</pre></details>
+</aside>
+<script>
+/* ---------- shaders ---------- */
+const HEAD=`#version 300 es
+precision highp float;precision highp int;precision highp sampler2D;precision highp usampler2D;
+uniform vec2 uRes,uJit;uniform float uSeed;out vec4 O;
+float h1(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float h3(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
+float vn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+ return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),
+ mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}
+`;
+/* 3D distance estimators, adapted from Fragmentarium Web (MIT). P[] are the sliders.
+   Endless zoom: l is a small offset from the camera, in units of the current zoom scale. JavaScript follows the camera itself
+   through the folds with 1100-bit numbers (see orbit3). Steps uK..uT carry only the offset, by exact differences that never
+   subtract two large numbers; from step uT on the offset has grown to normal size and the plain formula continues. */
+const DEEP=(fold,add,grow)=>`
+vec4 deep(vec3 l){vec3 d=uM*l;float w=uW0;const vec3 o=vec3(0);
+ for(int i=uK;i<uT;i++){vec4 a=texelFetch(uO,ivec2(0,i-uK),0),b=texelFetch(uO,ivec2(1,i-uK),0),c=texelFetch(uO,ivec2(2,i-uK),0);
+  ${fold==='box'?'d=rot(P[3])*d;':''}${fold==='abs'?'d=mix(mix(2.*a.xyz+d,-d,lessThan(a.xyz+d,o)),mix(-2.*a.xyz-d,d,greaterThanEqual(a.xyz+d,o)),greaterThanEqual(a.xyz,o));':'d=2.*(clamp(d,a.xyz,b.xyz)-clamp(o,a.xyz,b.xyz))-d;'}
+  float dc=clamp(dot(2.*c.xyz+d,d),b.w,c.w)-clamp(0.,b.w,c.w),k=P[0]/max(a.w+dc,1e-20);d=(d-c.xyz*(dc/a.w))*k${add?'+uS*l':''};w=w*abs(k)${grow?'+uS':''};}
+ return vec4(uZ+d,w);}`;
+const KL=`for(int i=uT;i<uN;i++){p=2.*clamp(p,-cs,cs)-p;float r2=dot(p,p);tp(p,i,6);float k=max(P[0]/r2,1.);p*=k;D*=k;p+=C;}`;
+const DE3={
+box:`mat3 rot(float a){float c=cos(a),s=sin(a);return mat3(c,s,0,-s,c,0,0,0,1);}${DEEP('box',1,1)}
+float DE(vec3 l){vec4 p=deep(l),p0=vec4(uC+uS*l,uS);float S=P[0],m=P[1];mat3 R=rot(P[3]);vec4 sc=vec4(S,S,S,abs(S))/m;float r2;
+ for(int i=uT;i<uN;i++){p.xyz=R*p.xyz;p.xyz=clamp(p.xyz,-P[2],P[2])*2.-p.xyz;r2=dot(p.xyz,p.xyz);tp(p.xyz,i,4);
+ p*=clamp(max(m/r2,m),0.,1.);p=p*sc+p0;if(r2>1000.)break;}
+ return (length(p.xyz)-abs(S-1.))/p.w-uC0;}`,
+klein:`${DEEP('klein',0,0)}
+float DE(vec3 l){vec4 q=deep(l);vec3 p=q.xyz;float D=q.w;vec3 cs=vec3(P[1],P[2],P[3]),C=vec3(P[4],P[5],P[6]);${KL}
+ return abs(.5*abs(p.z-P[7])/D);}`,
+temple:`float menger(vec3 z){z=abs(z);if(z.x<z.y)z.xy=z.yx;if(z.x<z.z)z.xz=z.zx;if(z.y<z.z)z.yz=z.zy;if(z.z<1./3.)z.z-=2.*(z.z-1./3.);float s=1.;
+ for(int n=0;n<3;n++){if(dot(z,z)>100.)break;z=3.*(z-1.)+1.;z=abs(z);if(z.x<z.y)z.xy=z.yx;if(z.x<z.z)z.xz=z.zx;if(z.y<z.z)z.yz=z.zy;if(z.z<1./3.)z.z-=2.*(z.z-1./3.);s*=3.;}
+ return (z.x-1.)/s;}${DEEP('klein',0,0)}
+float DE(vec3 l){vec4 q=deep(l);vec3 p=q.xyz;float D=q.w;vec3 cs=vec3(P[1],P[2],P[3]),C=vec3(P[4],P[5],P[6]);${KL}
+ return abs(.5*menger(p-vec3(0,0,P[7]))/D);}`,
+kali:`${DEEP('abs',0,1)}
+float DE(vec3 l){vec4 p=deep(l),p0=vec4(P[5],P[6],P[7],uS);float S=P[0],m=P[1];vec4 sc=vec4(S,S,S,abs(S))/m;
+ for(int i=uT;i<uN;i++){p.xyz=abs(p.xyz)+vec3(P[2],P[3],P[4]);float r2=dot(p.xyz,p.xyz);tp(p.xyz,i,5);p*=clamp(max(m/r2,m),0.,1.);p=p*sc+p0;}
+ return (length(p.xyz)-abs(S-1.))/p.w-uC0;}`,
+bulb:`float sn(float x){return abs(x)<.2?x*(1.-x*x/6.*(1.-x*x/20.)):sin(x);}
+float at(float y,float x){float q=y/x;return x>0.&&abs(q)<.1?q*(1.-q*q*(1./3.-q*q*.2)):atan(y,x);}
+float DE(vec3 l){float n=P[0],dr=uW0;vec3 d=uM*l;
+ for(int i=uK;i<uT;i++){vec4 a=texelFetch(uO,ivec2(0,i-uK),0),b=texelFetch(uO,ivec2(1,i-uK),0),c=texelFetch(uO,ivec2(2,i-uK),0);vec3 z=a.xyz,q=z+d;
+  float x=dot(2.*z+d,d)/a.w,L=.5*n*(abs(x)<.02?x*(1.-x*(.5-x*(1./3.-x*.25))):log(max(1.+x,1e-20))),E=abs(L)<.05?L*(1.+L*.5*(1.+L/3.*(1.+L*.25))):exp(L)-1.;
+  float r1=length(q.xy),dp=dot(2.*z.xy+d.xy,d.xy)/max(r1+c.y,1e-20),A=n*at(dp*z.z-d.z*c.y,r1*c.y+q.z*z.z),B=n*at(z.x*d.y-z.y*d.x,dot(z.xy,q.xy));
+  float hA=sn(A*.5),hB=sn(B*.5),sA=sn(A),sB=sn(B),dsA=-2.*b.x*hA*hA+b.y*sA,dcA=-2.*b.y*hA*hA-b.x*sA,dsB=-2.*b.z*hB*hB+b.w*sB,dcB=-2.*b.w*hB*hB-b.z*sB;
+  vec3 u=vec3(b.x*b.w,b.z*b.x,b.y),du=vec3(dsA*b.w+b.x*dcB+dsA*dcB,dsB*b.x+b.z*dsA+dsB*dsA,dcA);
+  dr=pow(a.w*(1.+x),.5*(n-1.))*n*dr+uS;d=c.x*((1.+E)*du+E*u)+(1.-P[1])*uS*l;}
+ vec3 z=uZ+d,pos=uC+uS*l;float r=length(z);vec3 jc=vec3(P[2],P[3],P[4]);
+ for(int i=uT;i<uN;i++){if(r>4.)break;float th=acos(clamp(z.z/r,-1.,1.))*n+P[5],ph=atan(z.y,z.x)*n;dr=pow(r,n-1.)*n*dr+uS;z=pow(r,n)*vec3(sin(th)*cos(ph),sin(ph)*sin(th),cos(th))+mix(pos,jc,P[1]);r=length(z);tp(z,i,4);}
+ return .5*log(max(r,1e-9))*r/dr;}`,
+menger:`mat3 rx(vec3 a){vec3 c=cos(a),s=sin(a);return mat3(c.y*c.z,c.y*s.z,-s.y,s.x*s.y*c.z-c.x*s.z,s.x*s.y*s.z+c.x*c.z,s.x*c.y,c.x*s.y*c.z+s.x*s.z,c.x*s.y*s.z-s.x*c.z,c.x*c.y);}
+vec3 da(vec3 x,vec3 d){const vec3 o=vec3(0);return mix(mix(2.*x+d,-d,lessThan(x+d,o)),mix(-2.*x-d,d,greaterThanEqual(x+d,o)),greaterThanEqual(x,o));}
+float DE(vec3 l){mat3 R=rx(vec3(P[1],P[2],P[3]));vec3 q=uC+da(uZ,.5*l);float d=max(q.x,max(q.y,q.z));
+ for(int i=0;i<uN;i++){vec4 a=texelFetch(uO,ivec2(0,i),0),b=texelFetch(uO,ivec2(1,i),0);float k=1.;
+  if(a.w>0.){vec3 u=mod(b.xyz+1.5+a.w*l,3.)-1.5;q=R*(.5-abs(u)+P[4]);k=b.w;if(i>=uT)tp(q,i,4);}else q=a.xyz-R*da(b.xyz,b.w*l);
+  d=max(d,min(max(q.x,q.z),min(max(q.x,q.y),max(q.y,q.z)))*k);}
+ return d*1.6;}`};
+const MAIN3=`
+uniform vec3 uE,uF,uR,uU,uUp,cA,cB,cFog,cSun,uSun;uniform float uFade,uLamp,uSunI,uRough,uVar,uUnit,uSea,uProbe,uContrast;uniform float P[8];
+uniform mat3 uM;uniform vec3 uC,uZ,uQ;uniform float uW0,uS,uPh,uC0,uQs,uQp;uniform int uK,uT,uN;uniform sampler2D uO;
+vec4 trap;
+// colours come from a sliding window of folds, faded at both ends so that they never jump while you zoom
+void tp(vec3 p,int i,int n){vec4 v=abs(vec4(p,dot(p,p)));if(i==uT)v+=(1.-uPh)*4.;else if(i==uT+n-1)v+=uPh*4.;if(i<uT+n)trap=min(trap,v);}
+float oct(float x){return smoothstep(-1.,0.,x)*smoothstep(4.,2.,x)*exp2(-.55*x);}
+`;
+const BODY3=`
+#ifndef FF
+#define FF .85
+#endif
+float px;
+float march(vec3 ro,vec3 rd,float t,float far,int n){float d;for(int i=0;i<n;i++){d=DE(ro+rd*t);if(d<px*t*.8)break;t+=d*FF;if(t>far)return -1.;}return t;}
+vec3 shade(vec3 p,vec3 rd,float t){
+ trap=vec4(1e9);DE(p);vec4 tr=trap;float e=max(px*t*.9,uUnit*1e-6);vec3 n=vec3(0);
+ for(int i=0;i<4;i++){vec3 k=vec3(((i+3)>>1)&1,(i>>1)&1,i&1)*2.-1.;n+=k*DE(p+k*e);}
+ n=normalize(n+1e-12);if(dot(n,rd)>0.)n=-n;
+ vec3 q=uQ+p*uQs;float g=0.,gw=0.,qk=1.;for(int i=0;i<5;i++){float w=oct(float(i)-uQp);g+=w*vn(q*qk);gw+=w;qk*=2.;}g/=gw;
+ if(uRough>0.){float h=.12;vec3 gr=vec3(0);for(int j=0;j<2;j++){vec3 z=q*(j==0?2.:4.);gr+=(j==0?1.-uQp:uQp)*vec3(vn(z+vec3(h,0,0))-vn(z-vec3(h,0,0)),vn(z+vec3(0,h,0))-vn(z-vec3(0,h,0)),vn(z+vec3(0,0,h))-vn(z-vec3(0,0,h)));}n=normalize(n-gr*uRough*1.5*smoothstep(.02,.004,px*t/uUnit));}
+ float ao=0.,w=1.,s=max(px*t*3.,uUnit*.0004),tot=0.;
+ for(int i=0;i<6;i++){ao+=w*clamp(DE(p+n*s)/s,0.,1.);tot+=w;w*=.8;s*=2.3;}ao=pow(ao/tot,1.2+uContrast);
+ float sh=1.,nl=max(dot(n,uSun),0.);
+ if(nl>0.&&uSunI>0.){float tt=max(px*t*4.,uUnit*.0005);for(int i=0;i<36;i++){float d=DE(p+n*e*2.+uSun*tt);sh=min(sh,14.*d/tt);if(sh<.02)break;tt+=max(d,px*t);if(tt>uUnit*1.5)break;}sh=clamp(sh,0.,1.);}
+ float m=clamp(.5+.5*sin(tr.x*5.+tr.w*3.),0.,1.);
+ vec3 al=mix(cA,cB,mix(.62,smoothstep(.2,.9,m*.75+g*.25),uVar))*mix(1.,.55+.9*g,min(1.,uRough*1.3+.15));
+ float lamp=uLamp*(.35+.65*max(dot(n,-rd),0.))/(1.+pow(t/(uFade*.55),2.));
+ vec3 c=al*(cSun*uSunI*nl*sh*(.4+.6*ao)+lamp*ao+cFog*.7*ao+.03*ao);
+ return c;}
+vec3 fogit(vec3 c,float t){return mix(cFog,c,exp(-pow(t/uFade,1.4)));}
+void main(){
+ px=2./(1.5*uRes.y);trap=vec4(1e9);
+ if(uProbe>0.){int i=int(gl_FragCoord.x);vec3 o=i==0?vec3(0):uF+(i==1?uR:i==2?-uR:i==3?uU:-uU)*.8;float d;
+  if(i<5)d=max(DE(uE+o*uProbe*3.),1e-7);else{px=.004;float a=float(i-6)*.7853982;d=march(vec3(0),normalize(uF+(i==5?vec3(0):.6*(uR*cos(a)+uU*sin(a)))),1e-5,uFade*3.,90);if(d<0.)d=250.;}
+  #ifdef SEA
+  d=min(d,max(abs(dot(uE+o*uProbe*3.,uUp)-uSea),1e-4*uUnit));
+  #endif
+  float v=clamp((log2(d)+24.)/32.,0.,1.)*255.;O=vec4(floor(v)/255.,fract(v),0,1);return;}
+ vec2 u=(2.*(gl_FragCoord.xy+uJit)-uRes)/uRes.y;vec3 rd=normalize(uF*1.5+uR*u.x+uU*u.y);
+ float far=uFade*3.2,t0=px*h1(gl_FragCoord.xy+uSeed)*uUnit*.02+1e-6;
+ float t=march(uE,rd,t0,far,190);vec3 c=cFog;
+ #ifdef SEA
+ float a=dot(rd,uUp),b=uSea-dot(uE,uUp),tw=abs(a)<1e-5?-1.:b/a;bool under=b>0.;
+ if(tw>0.&&tw<far&&(t<0.||tw<t)){
+  vec3 p=uE+rd*tw,q=(uQ+p*uQs)*.54;float fl=exp(-tw/uUnit*1.2);
+  vec3 g=vec3(vn(q+.1)-vn(q-.1),vn(q+7.1)-vn(q+6.9),vn(q+13.1)-vn(q+12.9))+.6*vec3(vn(q*3.+.1)-vn(q*3.-.1),vn(q*3.+7.1)-vn(q*3.+6.9),vn(q*3.+13.1)-vn(q*3.+12.9));
+  vec3 n=normalize(uUp*(under?-1.:1.)+(g-uUp*dot(g,uUp))*.35*fl);float fr=.03+.97*pow(1.-max(dot(n,-rd),0.),5.);
+  vec3 rr=reflect(rd,n);if(dot(rr,uUp)*(under?-1.:1.)<0.)rr-=2.*uUp*dot(rr,uUp);
+  float tr=march(p,rr,px*tw*4.,far*.6,60);vec3 rc=cFog*1.3;if(tr>0.){trap=vec4(1e9);DE(p+rr*tr);rc=mix(cFog,mix(cA,cB,.5)*(.25+.5*uLamp/(1.+pow((tw+tr)/uFade,2.))),exp(-pow((tr+tw)/uFade,1.4)));}
+  rc+=cSun*uSunI*pow(max(dot(rr,uSun),0.),180.)*2.;
+  float dep=(t<0.?far:t)-tw;vec3 deep=vec3(.012,.05,.07)*(.6+uSunI)+cFog*.2,body=deep;
+  if(t>0.){vec3 s=shade(uE+rd*t,rd,t);body=mix(deep,s*vec3(.45,.85,.9),exp(-dep/uUnit*7.));}
+  float dd=DE(p);float foam=smoothstep(.012,.0,dd/uUnit-.006*vn(q*2.))*.45;
+  c=mix(body,rc,fr)+foam*(.25+uLamp*.4)*exp(-tw/uFade);c=fogit(c,tw);
+ }else
+ #endif
+ if(t>0.)c=fogit(shade(uE+rd*t,rd,t),t);
+ if(any(isnan(c))||any(isinf(c)))c=cFog;
+ O=vec4(c,1);}
+`;
+/* 2D fractals. A reference orbit is computed in JS with as many digits as the zoom needs, and each pixel follows only its small
+   offset w*2^e from it, so the zoom is not limited by the graphics chip's 7 digits. When the offset grows past the orbit itself
+   the pixel hops back to the start of the critical orbit. For the Mandelbrot set, a table of linear steps (uSkip) jumps over long
+   stretches in which nothing but the offset's scale changes. */
+const F2=`
+uniform sampler2D uRef,uTab;uniform int uLen,uLen2,uMax,uKind,uSe,uSkip,uLv[20];uniform float uS,uSm,uSlice[3];uniform vec2 uC,uJ,uOff;
+vec2 cm(vec2 a,vec2 b){return vec2(a.x*b.x-a.y*b.y,a.x*b.y+a.y*b.x);}
+float p2(int n){return n<-126?0.:intBitsToFloat((min(n,127)+127)<<23);}
+vec3 Z(int m){return texelFetch(uRef,ivec2(m&1023,m>>10),0).xyz;}
+vec4 tab(int i){return texelFetch(uTab,ivec2(i&2047,i>>11),0);}
+void norm(inout vec2 w,inout int e){float m=max(abs(w.x),abs(w.y));if(m>0.&&(m>65536.||m<1.5e-5)){int k=((floatBitsToInt(m)>>23)&255)-127;w*=p2(-k);e+=k;}}
+float dabs(float c,float d){return c>=0.?(c+d>=0.?d:-d-2.*c):(c+d>0.?d+2.*c:-d);}
+// x: smooth iterations (-1 inside), y: distance in view units, z: orbit trap
+vec3 frac(vec2 q){float tr=1e9,r2=0.;int i=0;
+ if(uKind==3){vec4 p=vec4(uC+q*uS,uSlice[1],1),p0=p;float S=uSlice[0],mr=uSlice[2];
+  for(int j=0;j<14;j++){p.xyz=clamp(p.xyz,-1.,1.)*2.-p.xyz;float u=dot(p.xyz,p.xyz);tr=min(tr,u);p*=clamp(max(mr/u,mr),0.,1.);p=p*vec4(S,S,S,abs(S))/mr+p0;if(u>1e4)break;}
+  float de=((length(p.xyz)-abs(S-1.))/p.w-pow(abs(S),-13.))/uS;return vec3(de<.0015?-1.:20.+30.*de,max(de,0.),sqrt(tr));}
+ vec2 c=(q+uOff)*uSm,w=vec2(0),D=vec2(0),F=vec2(0),z=vec2(0),one=vec2(uSm,0);int e=uSe,ed=uSe,m=0,b=0,L=uLen;
+ bool jul=uKind==1;if(jul){w=c;D=one;c=vec2(0);one=vec2(0);z=Z(0).xy+w*p2(e);tr=dot(z,z);}
+ for(int guard=0;guard<uMax;guard++){if(i>=uMax)break;
+  if(uSkip>0&&m>0&&((m-1)&7)==0&&b==0){float l=float(e)+.5*log2(max(dot(w,w),1e-37));int best=-1,bi=0;
+   for(int v=3;v<20;v++){if(((m-1)&((1<<v)-1))!=0||m+(1<<v)>=L||uLv[v]<0)break;int k=2*(uLv[v]+((m-1)>>v));if(l>tab(k).w)break;best=v;bi=k;}
+   if(best>0){vec4 A=tab(bi),B=tab(bi+1);int ea=e+int(A.z),eb=uSe+int(B.z),x=max(ea,eb);w=cm(A.xy,w)*p2(ea-x)+cm(B.xy,c)*p2(eb-x);e=x;norm(w,e);
+    ea=ed+int(A.z);x=max(ea,eb);D=cm(A.xy,D)*p2(ea-x)+cm(B.xy,one)*p2(eb-x);ed=x;norm(D,ed);
+    m+=1<<best;i+=1<<best;vec3 T=Z(m);z=T.xy*p2(int(T.z))+w*p2(e);r2=dot(z,z);if(r2>1e4)break;continue;}}
+  vec3 R=Z(b+m);int E=int(R.z);
+  {vec2 n=2.*cm(z,D);D=n+one*p2(uSe-ed);if(uKind==2){float g=z.x*z.y<0.?-1.:1.;vec2 t=2.*cm(z,F);t.y*=g;F=t+one.yx*p2(uSe-ed);D=vec2(n.x,n.y*g)+one*p2(uSe-ed);float a=max(length(D),length(F));if(a>65536.||a<1.5e-5&&a>0.){int k=((floatBitsToInt(a)>>23)&255)-127;D*=p2(-k);F*=p2(-k);ed+=k;}}else norm(D,ed);}
+  if(uKind==2){float s2=p2(e);vec2 u=R.xy;float x=(2.*u.x+s2*w.x)*w.x-(2.*u.y+s2*w.y)*w.y,h=u.x*u.y,g=u.x*w.y+u.y*w.x+s2*w.x*w.y;
+   float y=e>-100?dabs(h*p2(min(-e,100)),g):(h>=0.?g:-g);w=vec2(x,2.*y)+c*p2(uSe-e);}
+  else if(E==0)w=2.*cm(R.xy,w)+cm(w,w)*p2(e)+c*p2(uSe-e);
+  else{int x=max(max(e+E,2*e),uSe);w=2.*cm(R.xy,w)*p2(e+E-x)+cm(w,w)*p2(2*e-x)+c*p2(uSe-x);e=x;}
+  norm(w,e);m++;i++;R=Z(b+m);E=int(R.z);z=R.xy*p2(E)+w*p2(e);r2=dot(z,z);if(r2>1e4)break;tr=min(tr,r2);
+  vec2 f=R.xy*p2(min(E-e,100))+w;
+  if(m>=L-1||max(abs(f.x),abs(f.y))<max(abs(w.x),abs(w.y))){if(E-e>60){w=z;e=0;}else w=f;norm(w,e);m=0;if(jul){b=uLen;L=uLen2;}}
+ }
+ if(r2<=1e4)return vec3(-1,0,sqrt(tr));
+ float l=.5*log(r2),de=sqrt(r2)*l/max(sqrt(dot(D,D)+dot(F,F))*p2(ed),1e-30);if(!(de<1e9))de=0.;
+ return vec3(float(i)-log2(l/log(2.)),de,sqrt(tr));}
+`;
+const MAIN2=F2+`
+uniform vec3 c0,c1,c2,c3;uniform float uCyc,uShift,uLines;
+vec3 pal(float t){t=fract(t)*4.;return t<1.?mix(c0,c1,t):t<2.?mix(c1,c2,t-1.):t<3.?mix(c2,c3,t-2.):mix(c3,c0,t-3.);}
+uniform float uProbe;
+void main(){if(uProbe>0.){int i=int(gl_FragCoord.x);float a=float(i)*2.39996;vec3 f=frac(uJit+uProbe*sqrt(float(i)/13.)*vec2(cos(a+uSeed),sin(a+uSeed)));float v=f.x<0.?255.:clamp((log2(max(f.y,1e-7))+24.)/32.,0.,.97)*255.;O=vec4(floor(v)/255.,fract(v),0,1);return;}
+ vec2 d=(2.*(gl_FragCoord.xy+uJit)-uRes)/uRes.y;vec3 f=frac(d);vec3 c;
+ if(f.x<0.)c=c0*.12+c1*.18*smoothstep(1.,.0,f.z);
+ else{c=pal(log2(max(f.x,0.)+2.)*uCyc*.35+uShift);float e=clamp(f.y*uRes.y*.5,0.,1.);c=mix(c*(1.-.85*uLines),c,sqrt(e));c*=.55+.45*clamp(1.+.18*log2(f.y+1e-6)*uLines,0.2,1.);}
+ O=vec4(c*c,1);}`;
+/* Land is only ever added. A map keeps everything the wider map showed (tP), draws the fractal with strands of one fixed width,
+   and, once those strands are wide enough to look smooth, grows small copies of the Mandelbrot set along the shore. The next map
+   grows smaller copies on the shores of those, and so on without end. x: land */
+const MASK=F2+`uniform float uThick,uFlip,uLev;uniform vec2 uPo,uCell;uniform sampler2D tP;
+float near(vec2 w){return 4.*textureLod(tP,(w*.25+uPo)*.5+.5,0.).y;}
+bool islet(vec2 c){vec2 z=vec2(0),d=vec2(0);for(int i=0;i<70;i++){d=2.*cm(z,d)+vec2(1,0);z=cm(z,z)+c;float r=dot(z,z);if(r>400.)return sqrt(r)*.5*log(r)/length(d)<.022;}return true;}
+// each copy slides onto the shore nearest to it
+vec2 ashore(vec2 p){for(int i=0;i<2;i++){float e=.012;vec2 g=vec2(near(p+vec2(e,0))-near(p-vec2(e,0)),near(p+vec2(0,e))-near(p-vec2(0,e)));p-=g/max(length(g),1e-5)*near(p);}return p;}
+bool grown(vec2 w){if(abs(near(w))>.12)return false;vec2 q=w*12.+uCell,b=floor(q);for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 k=b+vec2(x,y),h=mod(k,1024.);float z=mod(uLev,89.)*4.;
+  if(h3(vec3(h,z))>.95)continue;float s=mix(.3,.78,pow(h3(vec3(h,z+1.)),1.4));vec2 o=(k+.25+.5*vec2(h3(vec3(h,z+2.)),h3(vec3(h,z+3.)))-uCell)/12.;if(abs(near(o))>.055)continue;
+  vec2 v=(w-ashore(o))*12./s;if(dot(v,v)>1.)continue;float a=6.2832*h3(vec3(h,z+3.5));if(islet(1.55*cm(v,vec2(cos(a),sin(a)))+vec2(-.55,0)))return true;}return false;}
+void main(){vec2 d=(gl_FragCoord.xy/uRes)*2.-1.;bool l=uLev>.5&&near(d)>0.;
+ if(!l&&uThick<30.){vec3 f=frac(d);l=(f.x<0.||f.y<uThick)!=(uFlip>.5);}if(!l&&uLev>.5&&uThick>.03)l=grown(d);O=vec4(l?1.:0.,0,0,1);}`;
+const HU=HEAD.replace('out vec4 O;','out uvec4 O;');
+const SEEDF=`uniform sampler2D tM;void main(){ivec2 p=ivec2(gl_FragCoord.xy),N=ivec2(uRes)-1;float a=texelFetch(tM,p,0).x;bool b=false;
+ for(int i=0;i<4;i++){ivec2 o=i==0?ivec2(1,0):i==1?ivec2(-1,0):i==2?ivec2(0,1):ivec2(0,-1);b=b||texelFetch(tM,clamp(p+o,ivec2(0),N),0).x!=a;}
+ O=b?uvec4(p,0,0):uvec4(65535u);}`;
+const JUMP=`uniform usampler2D tS;uniform int uStep;void main(){ivec2 p=ivec2(gl_FragCoord.xy),N=ivec2(uRes);uvec2 best=uvec2(65535u);float bd=1e20;
+ for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ivec2 q=p+ivec2(x,y)*uStep;if(any(lessThan(q,ivec2(0)))||any(greaterThanEqual(q,N)))continue;uvec2 s=texelFetch(tS,q,0).xy;if(s.x==65535u)continue;vec2 v=vec2(s)-vec2(p);float d=dot(v,v);if(d<bd){bd=d;best=s;}}
+ O=uvec4(best,0,0);}`;
+const VP=`float vp(vec2 p,float z){vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);z=mod(z,97.);vec2 a=mod(i,1024.),b=mod(i+1.,1024.);
+ return mix(mix(h3(vec3(a,z)),h3(vec3(b.x,a.y,z)),f.x),mix(h3(vec3(a.x,b.y,z)),h3(vec3(b,z)),f.x),f.y);}
+`;
+/* Height is a fixed function of the place on the whole map: distance to the coast times layers of noise that are pinned to the
+   whole map. A layer counts only where it is about as big as the distance to the coast, so every zoom level has relief of its
+   own size, and a finer map can only sharpen the land, never move it. */
+const FETCH=`// The two parts must be added before they are blended: phone chips round each blended part, which left ridged lines where the coarse part steps.
+vec4 fetch(sampler2D m,vec2 u){ivec2 N=textureSize(m,0)-1;vec2 x=u*vec2(N+1)-.5,i=floor(x),f=x-i;ivec2 a=ivec2(i);
+ vec4 p=texelFetch(m,clamp(a,ivec2(0),N),0),q=texelFetch(m,clamp(a+ivec2(1,0),ivec2(0),N),0),r=texelFetch(m,clamp(a+ivec2(0,1),ivec2(0),N),0),s=texelFetch(m,clamp(a+1,ivec2(0),N),0);
+ return vec4(mix(mix(p.xy+p.zw,q.xy+q.zw,f.x),mix(r.xy+r.zw,s.xy+s.zw,f.x),f.y),0,1);}
+`;
+const HEIGHT=VP+FETCH+`uniform sampler2D tM,tP;uniform usampler2D tS;uniform float uHill,uRug,uSig,uLev,uRound,uLift,uBase,uFine,uOx[16],uOy[16];uniform vec2 uCr,uPo;
+// smooth (cubic) reading of the wider map, so that enlarging it leaves no creases
+vec2 soft(vec2 u){ivec2 N=textureSize(tP,0)-1;vec2 x=u*vec2(N+1)-.5,i=floor(x),f=x-i,g=1.-f;ivec2 o=ivec2(i)-1;vec2 v=vec2(0);
+ mat4x2 k=mat4x2(g*g*g/6.,(4.-6.*f*f+3.*f*f*f)/6.,(4.-6.*g*g+3.*g*g*g)/6.,f*f*f/6.);
+ for(int y=0;y<4;y++)for(int c=0;c<4;c++){vec4 t=texelFetch(tP,clamp(o+ivec2(c,y),ivec2(0),N),0);v+=k[c].x*k[y].y*(t.xy+t.zw);}return v;}
+/* Far from the coast (more than some 20 map widths) the wider map already holds the shape of the mountain, so a finer map copies it and adds
+   two or more new layers of small relief. They go easy on ground that is steep already, or endless steps would pile up into cliffs. */
+float inland(vec2 w){vec2 q=(w*.25+uPo)*.5+.5;float e=.05,z=e*.125,b=4.*soft(q).x,s=0.;vec2 g=4.*vec2(soft(q+vec2(z,0)).x-soft(q-vec2(z,0)).x,soft(q+vec2(0,z)).x-soft(q-vec2(0,z)).x)/(2.*e);
+ float m=mix(.25,1.5,vp(vec2(uOx[7],uOy[7])+w*2.5,2.*uLev*7.3+40.));
+ for(int j=1;j<=int(uFine);j++){float f=5.*exp2(float(j)),n=1.-abs(2.*vp(vec2(uOx[j+8],uOy[j+8])+w*f,(float(j)+2.*uLev)*7.3+3.)-1.);s+=(n*n-.33)/f;}
+ return b-uLift+min(uHill,.25)*1.1*(.1+.9*uRug)*m*s/(1.+2.*dot(g,g));}
+// Smoothness: average the distance to the coast over a disc that shrinks to nothing at the shore, so crests turn round and the coast stays put.
+float round_(ivec2 p,float d){ivec2 N=ivec2(uRes)-1;float s=d,W=1.,R=.6*uRound*d*uRes.x*.5;if(R<1.)return d;for(int i=0;i<56;i++){float q=sqrt((float(i)+.5)/56.),a=float(i)*2.39996,k=exp(-1.5*q*q);ivec2 o=clamp(p+ivec2(round(q*R*vec2(cos(a),sin(a)))),ivec2(0),N);uvec2 c=texelFetch(tS,o,0).xy;
+  s+=k*(texelFetch(tM,o,0).x<.5?0.:c.x==65535u?d:length(vec2(c)-vec2(o))*2./uRes.x);W+=k;}return s/W;}
+void main(){ivec2 p=ivec2(gl_FragCoord.xy);vec2 w=gl_FragCoord.xy/uRes*2.-1.;float m=texelFetch(tM,p,0).x;uvec2 s=texelFetch(tS,p,0).xy;
+ float d=s.x==65535u?4000.:max(length(vec2(s)-vec2(p)),.4)*2./uRes.x,D=d;if(m<.5)d=-d;else if(uRound>0.&&s.x!=65535u)d=round_(p,d);
+ if(uLev>.5)d=mix(d,4.*fetch(tP,(w*.25+uPo)*.5+.5).y,smoothstep(.55,.95,D/(1.02-max(abs(w.x),abs(w.y)))));
+ // Ground that a wider map has shown keeps its height exactly. New land rises beside it, and only the old beach blends into it.
+ if(uLev>.5){vec2 q=(w*.25+uPo)*.5+.5;float p=4.*textureLod(tP,q,0.).y,k=4.*soft(q).y;if(p>0.)d=max(k>0.?k+max(d-k,0.)*exp(-k/.012):d,min(p,.004));}
+ if(uLev<5.5){vec2 g=uCr+w*uSig;float ed=.95-max(abs(g.x),abs(g.y))+.09*(vn(vec3(g*7.,1))-.5)+.05*(vn(vec3(g*19.,2))-.5);d=min(d,ed/uSig);}
+ d=clamp(d,-4000.,4000.);float h,x=(d>0.?8.*d:-9.*d)*uSig,b=x<2e-3?1.-.5*x:(1.-exp(-x))/x;
+ if(d>0.){float M=0.,W=0.;for(int j=0;j<16;j++){float J=float(j-8)+2.*uLev;if(J<-.5)continue;float q=log2(d*5.)+float(j-8),a=smoothstep(-1.5,.5,q)*smoothstep(9.,5.,q)*exp2(-.75*q)*.42;if(a<=0.)continue;
+   float n=1.-abs(2.*vp(vec2(uOx[j],uOy[j])+w*5.*exp2(float(j-8)),J*7.3+3.)-1.);M+=a*n*n;W+=a;}
+  M+=max(0.,1.-W)*.42;M=smoothstep(.12,.88,M);h=uHill*8.*d*b*(.14+.95*mix(.4,M,uRug));}
+ else h=1.17*d*b;
+ h-=uBase;if(uLev>.5){float k=smoothstep(14.,30.,d);if(k>=1.)h=inland(w);else if(k>0.)h=mix(h,inland(w),k);}
+ h=clamp(h,-6e4,6e4);vec2 v=vec2(h,d),k=exp2(floor(log2(max(abs(v),1e-4)))-8.),c=floor(v/k)*k;O=vec4(c,v-c);}`;
+const LAND=VP+`
+// heights and distances are stored in two parts, coarse and fine
+`+FETCH+`bool exact=true;
+vec4 look(sampler2D m,vec2 u,float l){if(exact&&l<.5)return fetch(m,u);vec4 v=textureLod(m,u,l);return vec4(v.xy+v.zw,0,1);}
+uniform vec3 uE,uF,uR,uU,uSun,cSand,cLow,cHigh,cRock,cSnow,cDeep,cShal,cSky,cFog,cSun;uniform sampler2D tH;uniform float uFade,uSea,uProbe,uHill,uN,uCloud,uSat,uSig,uPhi,uTop;uniform vec2 uK;
+float px,Q;
+vec4 TB(sampler2D m,vec2 p){vec2 q=clamp(p,-1.,1.);vec4 v=look(m,q*.5+.5,0.);float o=length(p-q);if(o>0.)v.xy=vec2(min(v.x,-.02)-o*.1,min(v.y,0.)-o);return v;}
+uniform sampler2D tG,tG2,tG3,tG4;uniform vec4 uNest;uniform vec3 uNest2,uNest3,uPick;uniform vec2 uNest4;uniform vec4 uLift;uniform float uBase;uniform float uFoot;// xy: where this map sits in the four times wider one, z: is there one, w: fade-in
+float rim(vec2 p){return smoothstep(.98,.7,max(abs(p.x),abs(p.y)));}
+float inside(vec2 p){return uNest.w*rim(p);}
+// On foot you can see much farther than you are tall, so two still wider maps carry the land out to the horizon.
+vec4 G2(vec2 q){if(uNest3.z<.5)return TB(tG2,q);float j=rim(q);vec4 a=vec4(0);if(j<1.){vec2 r=q*.25+uNest3.xy;float i=rim(r);a=i<1.?TB(tG4,r*.25+uNest4)*4.-vec4(uLift.w,0,0,0):vec4(0);if(i>0.)a=mix(a,look(tG3,r*.5+.5,0.),i);a=a*4.-vec4(uLift.z,0,0,0);}
+ return j>0.?mix(a,look(tG2,q*.5+.5,0.),j):a;}
+float texel(vec2 p){float m=max(abs(p.x),abs(p.y));return m<.9?2./uN:m<3.6?8./uN:m<14.?.0625:m<58.?.25:1.;}
+vec4 T(vec2 p){if(uNest.z<.5)return TB(tH,p);float k=inside(p);if(k>=1.)return look(tH,p*.5+.5,0.);
+ vec2 q=p*.25+uNest.xy;vec4 a;if(uNest2.z<.5)a=TB(tG,q);else{float j=rim(q);a=j<1.?G2(q*.25+uNest2.xy)*4.-vec4(uLift.y,0,0,0):vec4(0);if(j>0.)a=mix(a,look(tG,q*.5+.5,0.),j);}
+ a.xy=a.xy*4.-vec2(uLift.x,0);return k>0.?mix(a,look(tH,p*.5+.5,0.),k):a;}
+// Surface patterns are pinned to the map too. As you descend, each one hands over to a copy four times finer.
+float fw=0.;// how much ground one pixel covers. Patterns finer than that melt into their average instead of flickering.
+// On steep faces they are laid from the side, by height, or they would smear down the slope.
+uniform float uKy;vec3 side=vec3(0),sideP;// x: how steep, y: share of the face that looks along x
+float tk(vec2 p,float F,float z){float k=smoothstep(2.4,.8,F*fw);if(k<=0.)return .5;float v=side.x<1.?vp(p*F+mod(uK*F,1024.),z):0.;
+ if(side.x>0.){vec3 q=sideP*F+mod(vec3(uK.x,uKy,uK.y)*F,1024.);float s=side.y>0.?vp(q.zy,z+31.):0.;if(side.y<1.)s=mix(vp(q.xy,z+17.),s,side.y);v=mix(v,s,side.x);}return mix(.5,v,k);}
+float tn(vec2 p,float F,float z){F*=.5;return uPhi<=0.?tk(p,F,z):uPhi>=1.?tk(p,F*4.,z):mix(tk(p,F,z),tk(p,F*4.,z),uPhi);}
+float tf(vec2 p,float F){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*tn(p,F,1.3*float(i)+11.);F*=2.;a*=.5;}return s*1.033;}
+vec2 wave(vec2 p,float F,float z){float h=.4/F/mix(1.,4.,uPhi);return vec2(tn(p+vec2(h,0),F,z)-tn(p-vec2(h,0),F,z),tn(p+vec2(0,h),F,z)-tn(p-vec2(0,h),F,z));}
+float H(vec2 p){return T(p).x;}
+float above(vec3 p,float near){exact=false;float g=H(p.xz);exact=true;return p.y-g<near+abs(g)*.003?p.y-H(p.xz):p.y-g;}
+float fb(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*vn(vec3(p,1.3*float(i)));p=mat2(1.6,1.2,-1.2,1.6)*p;a*=.5;}return s;}
+vec3 sky(vec3 d){float y=max(d.y,0.);vec3 c=mix(cFog,cSky,1.-exp(-y*4.5));float s=max(dot(d,uSun),0.);c+=cSun*(.18*pow(s,8.)+.5*pow(s,120.)+3.*smoothstep(.9995,.9999,s));
+ if(uCloud>0.&&d.y>.01){vec2 q=d.xz/(d.y+.12)*1.4;float f=smoothstep(1.02-uCloud*.75,1.25-uCloud*.6,fb(q+3.)*1.6);c=mix(c,mix(cFog,cSun,.35)*(.75+.3*fb(q*2.+8.)),f*smoothstep(.01,.22,d.y)*.85);}return c;}
+float march(vec3 ro,vec3 rd,float t,float far,int n){float top=uTop,lt=t;
+ if(ro.y>top){if(rd.y>=0.)return -1.;t=max(t,(top-ro.y)/rd.y);}
+ for(int i=0;i<n;i++){vec3 p=ro+rd*t;if(rd.y>0.&&p.y>top||t>far)return -1.;float h=above(p,px*t*2.);if(h<px*t*.4){float a=lt,b=t;for(int j=0;j<6;j++){float m=.5*(a+b);vec3 q=ro+rd*m;if(q.y<H(q.xz))b=m;else a=m;}return b;}lt=t;t+=max(h*.42,px*t*.8+.0002+uFoot*.011*t);}return -1.;}
+vec3 ground(vec3 p,vec3 rd,float t){fw=px*t;vec4 v=T(p.xz);float tx=uNest.z>.5?texel(p.xz):2./uN,e=max(tx,px*t);float hx=H(p.xz+vec2(e,0))-H(p.xz-vec2(e,0)),hz=H(p.xz+vec2(0,e))-H(p.xz-vec2(0,e));
+ vec3 n=normalize(vec3(-hx,2.*e,-hz));side=vec3(smoothstep(.72,.5,n.y),smoothstep(-.25,.25,(abs(n.x)-abs(n.z))/max(abs(n.x)+abs(n.z),1e-4)),0);sideP=p;float dt=smoothstep(.004,.0006,px*t*Q);vec2 P=p.xz;
+ float g=tn(P,256.,0.)*.6+tn(P,800.,2.)*.4;n=normalize(n+dt*.55*vec3(tn(P,448.,5.)-.5,0,tn(P,448.,9.)-.5));
+ float al=(p.y*uSig+uBase)/max(uHill,.02),Qs=Q*(1.-.75*uFoot),av=(p.y-uSea)*Qs/max(uHill,.02),big=tn(P,16.,4.);
+ vec3 c=mix(cLow,cHigh,smoothstep(.1,.6,al+big*.25-.1));c=mix(cSand,c,smoothstep(.012,.05,av+(big-.5)*.02));
+ c=mix(c,cRock,smoothstep(.88,.68,n.y+(g-.5)*.12));c=mix(c,cSnow,smoothstep(.62,.8,al+(g-.5)*.12)*smoothstep(.45,.75,n.y));
+ if(uSat>0.){float f1=tf(P,32.),f2=tf(P,128.),f3=tn(P,336.,7.);
+  c=mix(cLow,cHigh,smoothstep(.36,.66,f2*.6+f1*.5));
+  float open=smoothstep(.5,.75,tf(P,16.));c=mix(c,cSand,smoothstep(.60,.64+.1*uFoot,f2*.62+f3*.3+open*.24-.06-.05*uFoot)*(1.-.6*uFoot));
+  float edge=1.-smoothstep(.006,.022,v.y*Qs+(f2-.5)*.02);c=mix(c,mix(cRock,cSand,smoothstep(.45,.8,f3*.6+tn(P,1152.,3.)*.4)*.7)*(.8+.4*tn(P,2400.,6.)),edge);n=normalize(n+vec3(f2-.5,0,f3-.5)*(.25+edge*.7));}
+ c*=.68+.6*mix(.5,g,.3+.7*dt);
+ if(side.x>0.){float a=tn(P,20.,21.),b=tn(P,60.,22.),k=tn(P,180.,23.);c*=mix(1.,.45+1.1*(a*.45+b*.33+k*.22),side.x);n=normalize(n+side.x*.45*vec3(b-.5,k-.5,a-.5));}
+ if(uFoot>0.){float a=tn(P,1600.,12.),b=tn(P,3200.,13.),d=tf(P,8.);c*=(.62+.45*a+.35*b)*mix(vec3(1.12,1.04,.8),vec3(.9,1.02,.95),d)*1.12;n=normalize(n+.35*vec3(a-.5,0,b-.5));}
+ float nl=max(dot(n,uSun),0.),sh=1.;
+ if(nl>0.){float tt=(.002/Q+px*t)*(.6+.9*h1(gl_FragCoord.xy+uSeed*7.3));vec3 p0=p+normalize(vec3(-hx,2.*e,-hz))*(.6*tx+px*t);for(int i=0;i<54;i++){vec3 s=p0+uSun*tt;float h=above(s,tt*.08);sh=min(sh,.5+16.*h/tt);if(sh<0.||s.y>uTop||tt>16.)break;tt+=clamp(h*.6,.002/Q+tt*.06,.01/Q+tt*.17);}sh=smoothstep(0.,1.,sh);}
+ float ao=clamp(.72+(v.x-look(tH,p.xz*.5+.5,5.).x)*7./max(uHill*8.,.6),.25,1.);
+ if(uNest.z>.5)ao=mix(.8,ao,inside(p.xz));
+ return c*(cSun*nl*sh*2.1+ao*(mix(cSky,cFog,.4)*(.45+.35*n.y)));}
+void main(){px=2./(1.5*uRes.y);Q=exp2(2.*uPhi-1.);
+ if(uProbe>0.){int i=int(gl_FragCoord.x);vec3 o=i==0?vec3(0):uF+(i==1?uR:i==2?-uR:i==3?uU:-uU)*.8;vec3 q=uE+o*uProbe*3.;float d=max(q.y-max(H(q.xz),uSea),1e-6);if(i>=5){float a=float(i-6)*.7853982;d=max(abs(T(uE.xz+uProbe*(i==5?vec2(0):vec2(cos(a),sin(a)))).y),1e-6);}float v=clamp((log2(d)+20.)/32.,0.,1.)*255.;O=vec4(floor(v)/255.,fract(v),0,1);return;}
+  // the ground as drawn, packed into bytes so that JavaScript can read it and keep you above it
+ if(uPick.z<0.){uint b=floatBitsToUint(H(gl_FragCoord.xy/uRes*2.-1.));O=vec4(b&255u,(b>>8)&255u,(b>>16)&255u,b>>24)/255.;return;}
+ // a tap: how far away is the land under the finger? (-1 sky, -2 water)
+ if(uPick.z>0.){vec3 d=normalize(uF*1.5+uR*uPick.x+uU*uPick.y);float t=march(uE,d,.0005,30.,400),w=d.y<0.?(uSea-uE.y)/d.y:-1.;if(w>0.&&(t<0.||w<t))t=w<30.?-2.:-1.;uint b=floatBitsToUint(t);O=vec4(b&255u,(b>>8)&255u,(b>>16)&255u,b>>24)/255.;return;}
+ vec2 u=(2.*(gl_FragCoord.xy+uJit)-uRes)/uRes.y;vec3 rd=normalize(uF*1.5+uR*u.x+uU*u.y);
+ float far=min(uFade*3.2,uFoot>0.?45.:30.);float t=march(uE,rd,.0005,far,240),tw=rd.y<0.?(uSea-uE.y)/rd.y:-1.;vec3 c;
+ if(tw>0.&&(t<0.||tw<t)){vec3 p=uE+rd*tw;fw=px*tw;float fl=exp(-tw*Q*1.1);vec2 P=p.xz,g=wave(P,96.,0.)+.6*wave(P,272.,1.);
+  vec3 n=normalize(vec3(g.x*.34*fl,1,g.y*.34*fl));vec4 v=T(P);float dep=max(uSea-v.x,0.)*Q;
+  if(uSat>0.){float k=tn(P,416.,8.),k2=tn(P,384.,5.);n=normalize(n+vec3(k-.5,0,k2-.5)*.13);}
+  float fr=.02+.98*pow(1.-max(dot(n,-rd),0.),5.);vec3 r=reflect(rd,n);r.y=max(abs(r.y),.035*uFoot);
+  vec3 rc=sky(r);float tr=march(p+vec3(0,.0004/Q+.0025*uFoot*tw,0),r,.002/Q+px*tw,8./Q,50);if(tr>0.)rc=mix(cLow,cRock,.5)*(cSun*.5+cSky*.4);
+  vec3 lit=cSun*max(uSun.y,.1)*1.3+cSky*.4;vec3 bed=cSand*exp(-dep*vec3(75.,24.,18.));
+  float mot=uSat*(tf(P,16.)-.45);vec3 w=mix(cDeep,cShal,clamp(exp(-dep*mix(38.,8.,uSat))*(1.-.1*uSat)+mot*.75,0.,1.))*lit+bed*lit*.55*exp(-dep*mix(30.,75.,uSat));if(uSat>0.)w=mix(w,mix(cFog,cSun,.3)*.75,.26*smoothstep(.72,1.,fb(r.xz/(r.y+.15)*1.7+4.)*1.35)*uCloud*2.);
+  w=mix(w,rc,fr*.9);w+=cSun*pow(max(dot(r,uSun),0.),220.)*1.6*fl+uSat*cSun*(2.6*pow(max(dot(r,uSun),0.),110.)+.05*pow(max(dot(r,uSun),0.),14.));
+  float fo=smoothstep(.0045,.0,dep-.0025*tn(P,208.,3.))*(.5+.5*tn(P,416.,1.));w=mix(w,lit*.85,fo*mix(.75,.3,uSat));
+  c=mix(cFog,w,exp(-pow(tw/uFade,1.4)));
+ }else if(t>0.)c=mix(cFog,ground(uE+rd*t,rd,t),exp(-pow(t/uFade,1.4)));else c=sky(rd);
+ if(any(isnan(c)))c=cFog;O=vec4(c,1);}`;
+const POST=`uniform sampler2D tX;uniform float uExp,uVig;void main(){vec2 u=gl_FragCoord.xy/uRes;vec3 c=max(texture(tX,u).rgb,0.)*uExp;
+ if(uVig>0.){c=(c*(2.51*c+.03))/(c*(2.43*c+.59)+.14);vec2 v=u-.5;c*=1.-uVig*dot(v,v)*1.3;}c=pow(clamp(c,0.,1.),vec3(1./2.));O=vec4(c+(h1(gl_FragCoord.xy)-.5)/160.,1);}`;
+</script>
+<script>
+{
+const $=i=>document.getElementById(i),cv=$('cv'),stage=$('stage');
+const gl=cv.getContext('webgl2',{alpha:false,antialias:false,powerPreference:'high-performance'});
+const say=t=>$('msg').textContent=t;
+const coarse=matchMedia('(pointer:coarse)').matches;
+/* ---------- vectors ---------- */
+const add=(a,b,s=1)=>a.map((v,i)=>v+b[i]*s),dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],len=a=>Math.hypot(...a),nrm=a=>{const l=len(a)||1;return a.map(v=>v/l)},cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const hex=h=>[1,3,5].map(i=>(parseInt(h.slice(i,i+2),16)/255)**2.2),clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+const copy=o=>JSON.parse(JSON.stringify(o));
+/* ---------- formulas: [label,min,max,default] per slider ---------- */
+const F3={
+ box:{name:'Mandelbox',unit:1,it:[4,20,12],p:[['Scale',-3,3.5,2.04],['Hollowness',.02,1,.25],['Fold size',.6,1.5,1],['Twist',-.6,.6,0]]},
+ klein:{name:'Kleinian caves',unit:.5,it:[3,18,12],p:[['Bubble size',.4,2,1.15],['Room width',.4,1.8,.924],['Room depth',.4,1.8,1.212],['Room height',.4,2,1.01],['Shift x',-1,1,.21],['Shift y',-1,1,.316],['Shift z',-1,1,-.035],['Slice',-1,1,0]]},
+ temple:{name:'Kleinian temple',unit:.5,it:[1,14,6],p:[['Bubble size',.4,2,1],['Room width',.4,1.8,1],['Room depth',.4,1.8,1],['Room height',.4,2,1],['Shift x',-1,1,0],['Shift y',-1,1,0],['Shift z',-1,1,0],['Slice',-2,2,0]]},
+ kali:{name:'Kalibox',unit:.5,it:[4,20,13],p:[['Scale',1.1,3,2.04],['Hollowness',.02,1,.25],['Move x',-3,1,-1.2],['Move y',-3,1,-1],['Move z',-3,1,-1],['Seed x',-3,1,-.5],['Seed y',-3,1,-.4],['Seed z',-3,1,-1]]},
+ bulb:{name:'Mandelbulb',unit:.6,it:[3,16,8],p:[['Power',2,14,8],['Julia blend',0,1,0],['Julia x',-1.2,1.2,.3],['Julia y',-1.2,1.2,.6],['Julia z',-1.2,1.2,-.3],['Phase',-3.14,3.14,0]]},
+ menger:{name:'Menger sponge',unit:.5,it:[2,12,7],p:[['Scale',2,4,3],['Tilt x',-.6,.6,0],['Tilt y',-.6,.6,0],['Tilt z',-.6,.6,0],['Hole size',-.3,.3,0]]}};
+const PAL3={Bone:['#6d6158','#c9bdb0','#0b0806','#fff0dc'],Moss:['#3d4a2c','#a8a27a','#0a0f0a','#ffe9b8'],Copper:['#6b4a36','#7f9c8c','#0d0807','#ffd2a0'],Glacier:['#5b7f95','#dfeaf0','#1c3340','#fff6e6'],Rose:['#7d3f4b','#d9b7a4','#170b12','#ffd9cf'],Mist:['#6f7168','#cfcdbf','#8d938f','#fff4dd']};
+const F2N=['Mandelbrot','Julia','Burning Ship','Mandelbox slice'];
+const PAL2={Bone:['#0d0a08','#5d5047','#e6dccd','#8c7765'],Tide:['#071a2b','#1d6f8c','#f3ead2','#d0803f'],Lichen:['#10160d','#4f7146','#e4dfae','#a35a35'],Dusk:['#1a0f1f','#8a3a4c','#f6cfa0','#46628a']};
+const PALW={Satellite:{sand:'#cdb89a',low:'#50633f',high:'#2f4029',rock:'#57493a',snow:'#cdb89a',deep:'#0a3357',shal:'#0f6a70',sky:'#3f6fa0',fog:'#8ea3b4',sun:'#fff6e4'},
+ Tropic:{sand:'#e8d6a8',low:'#66803f',high:'#34522e',rock:'#7a6c5c',snow:'#cdbf9f',deep:'#06344f',shal:'#2bb3ae',sky:'#4f93cf',fog:'#c3d9e4',sun:'#fff0cf'},
+ Dusk:{sand:'#c9a27c',low:'#5b5a36',high:'#3b4029',rock:'#6a5348',snow:'#d9b79c',deep:'#14243c',shal:'#3f7480',sky:'#40558a',fog:'#dba183',sun:'#ffb377'},
+ Bleak:{sand:'#8d8074',low:'#6d6259',high:'#5a5049',rock:'#4a413b',snow:'#b9aea2',deep:'#080706',shal:'#2d2824',sky:'#2a2521',fog:'#15110e',sun:'#ffe8cc'},
+ Arctic:{sand:'#8f9294',low:'#aab4b8',high:'#d5dee2',rock:'#4d555b',snow:'#f4f8fa',deep:'#0a2a3c',shal:'#4f98a8',sky:'#7ba3bd',fog:'#d7e2e6',sun:'#fff1dc'}};
+/* ---------- state ---------- */
+const defP=f=>Object.fromEntries(Object.entries(F3).map(([k,v])=>[k,[v.it[2],...v.p.map(q=>q[3])]]));
+let S={mode:'3',f3:'box',P:defP(),cam:{E:['0','0','4'],s:1,y:0,p:0,u:[0,0,1]},L:{pal:'Bone',fade:1.5,lamp:1.1,sun:.8,sy:40,sh:50,rough:.6,vary:.35,con:.6,exp:1.3,sea:false,lvl:0},
+ f2:0,v:{x:'-0.6',y:'0',s:1.3},J:[-.79,.15],B:[2,.2,.25],D:{pal:'Bone',cyc:1,shift:0,lines:.7,it:400},
+ W:{pal:'Tropic',hill:.16,rug:.7,soft:0,sea:0,thick:.003,fade:1.7,sy:55,sh:28,cloud:.5,exp:.95,flip:false},foot:0,rel:1,path:[],root:{x:'-0.6',y:'0',s:1.3},wc:{e:[0,.55,1.3],y:-Math.PI/2,p:-.4},spd:1};
+const from=(e,t,u=[0,0,1])=>{u=nrm(u);const d=nrm(add(t,e,-1)),[a,b]=base(u);return{e,E:e.map(v=>dec(small(v))),s:1,y:Math.atan2(dot(d,b),dot(d,a)),p:Math.asin(clamp(dot(d,u),-1,1)),u}};
+const base=u=>{const a=nrm(cross(Math.abs(u[2])<.9?[0,0,1]:[1,0,0],u));return[a,cross(u,a)]};
+const axes=(c,u)=>{const[a,b]=base(u),cp=Math.cos(c.p),f=nrm(add(add(add([0,0,0],a,cp*Math.cos(c.y)),b,cp*Math.sin(c.y)),u,Math.sin(c.p))),r=nrm(cross(f,u));return{f,r,u:cross(r,f)}};
+const WU=[0,1,0],cam=()=>S.mode==='w'?S.wc:S.cam,camU=()=>S.mode==='w'?WU:S.cam.u;
+const sunDir=(yaw,h,u)=>{const[a,b]=base(u),y=yaw*Math.PI/180,p=h*Math.PI/180;return nrm(add(add(add([0,0,0],a,Math.cos(p)*Math.cos(y)),b,Math.cos(p)*Math.sin(y)),u,Math.sin(p)))};
+/* ---------- high-precision centre for the Mandelbrot ---------- */
+const BITS=1100n,ONE=1n<<BITS;
+const big=s=>{s=String(s);const neg=s[0]==='-';if(neg||s[0]==='+')s=s.slice(1);let e=0;const k=s.search(/e/i);if(k>=0){e=+s.slice(k+1);s=s.slice(0,k)}let[a,b='']=s.split('.');let n=BigInt(a+b||'0')*ONE;const d=e-b.length;n=d>=0?n*10n**BigInt(d):n/10n**BigInt(-d);return neg?-n:n};
+const digits=s=>Math.min(328,24+Math.ceil(-Math.log10(Math.min(1,s))));
+const dec=(n,D=40)=>{const g=n<0n;if(g)n=-n;const f=((n&(ONE-1n))*10n**BigInt(D)>>BITS).toString().padStart(D,'0').replace(/0+$/,'');return(g?'-':'')+(n>>BITS)+(f?'.'+f:'')};
+const small=x=>{if(!x)return 0n;const k=Math.floor(Math.log2(Math.abs(x))),m=BigInt(Math.round(x/2**k*2**52)),h=BITS-52n+BigInt(k);return h>=0n?m<<h:m>>-h};
+const num=n=>{const a=n<0n?-n:n;return a>>1000n?Number(n>>200n)*2**-900:Number(n)*2**-600*2**-500};
+const mul=(a,b)=>a*b>>BITS;
+/* ---------- the camera's own path through the folds, for the endless 3D zoom ---------- */
+const LIM={bulb:1e-12},lim3=()=>LIM[S.f3]||1e-290;
+const rowsBuf=new Float32Array(3*4*160);
+function orbit3(){const f=S.f3,Q=S.P[f],P=Q.slice(1),it=Q[0],s=S.cam.s,E=S.cam.E.map(big),R=Math.max(S.L.fade*5.5,4),fix=v=>clamp(v,-1e6,1e6);
+ const F=70/F3[f].unit,oj=Math.floor(-Math.log2(s)+1e-9),qf=small(F*2**oj),wrap=4096n<<BITS,cl=E.map(num);
+ const o={uS:s<1e-36?0:s,uC:cl,uQ:E.map(e=>num(((mul(e,qf))%wrap+wrap)%wrap)),uQs:F*2**oj*s,uQp:clamp(-Math.log2(s)-oj,0,1),uW0:1,uPh:1,uC0:0,uK:0,uT:0,uN:it,uZ:cl};
+ rowsBuf.fill(0);
+ if(f==='menger'){const S0=small(P[0]),half=ONE/2n,th=3n*half,all=[],[ax,ay,az]=[P[1],P[2],P[3]],c=[ax,ay,az].map(Math.cos),n=[ax,ay,az].map(Math.sin);
+  const M=[[c[1]*c[2],n[0]*n[1]*c[2]-c[0]*n[2],c[0]*n[1]*c[2]+n[0]*n[2]],[c[1]*n[2],n[0]*n[1]*n[2]+c[0]*c[2],c[0]*n[1]*n[2]-n[0]*c[2]],[-n[1],n[0]*c[1],c[0]*c[1]]].map(r=>r.map(small)),off=small(P[4]),D=S.f3;
+  const med=q=>Math.min(Math.max(q[0],q[2]),Math.min(Math.max(q[0],q[1]),Math.max(q[1],q[2])));
+  let k=ONE,kn=1,T=-1;const h=E.map(e=>e/2n+half);
+  o.uZ=E.map(e=>fix(num(e/2n)/s));o.uC=E.map(e=>fix(num((e<0n?-e:e)/2n-half)/s));
+  for(let i=0;i<700&&(T<0||i<T+it);i++){const ks=kn*s;if(T<0&&ks>=1)T=i,o.uPh=i?clamp(Math.log(ks)/Math.log(P[0]),0,1):1;
+   const u=h.map(x=>{let a=3n*mul(x,k)%(3n*ONE);if(a<0n)a+=3n*ONE;return a-th}),q=u.map(x=>half-(x<0n?-x:x)+off),rq=M.map(r=>mul(r[0],q[0])+mul(r[1],q[1])+mul(r[2],q[2]));
+   k=mul(k,S0);const ka=kn*P[0],inv=1/(ka*s);
+   if(ks>.02)all.push({i,v:0,r:[...rq.map(num),1.5*ks,...u.map(num),inv]});
+   else{const l=rq.map(x=>num(x)*inv);all.push({i,v:med(l),r:[...l.map(fix),0,...u.map(x=>fix(num(x)*inv)),1.5/P[0]]})}
+   kn=ka}
+  let best=Math.max(...o.uC);for(const a of all)if(!a.r[3])best=Math.max(best,a.v);
+  const keep=all.filter(a=>a.r[3]||a.v>best-R*5);keep.length=Math.min(keep.length,160);keep.forEach((a,j)=>{rowsBuf.set(a.r,j*12)});o.uN=keep.length;o.uT=Math.max(0,keep.findIndex(a=>a.i>=T));o.uM=[1,0,0,0,1,0,0,0,1];return o}
+ // M: how a small offset has been turned and stretched so far (rows)
+ let M=[[s,0,0],[0,s,0],[0,0,s]],w=1,wp=1,skip=true,K=0,n=0;const fro=()=>Math.sqrt(M.flat().reduce((a,b)=>a+b*b,0));
+ const flat=()=>[0,1,2].flatMap(c=>[M[0][c],M[1][c],M[2][c]]);
+ if(f==='bulb'){let z=cl.slice(),dr=1,i=0;const p=P[0],jc=[P[2],P[3],P[4]];
+  const step=(z,q,g)=>{const r=len(z),t=Math.acos(clamp(z[2]/r,-1,1))*p+P[5],h=Math.atan2(z[1],z[0])*p,v=r**p;return[Math.sin(t)*Math.cos(h)*v+g[0],Math.sin(h)*Math.sin(t)*v+g[1],Math.cos(t)*v+g[2]]};
+  for(;i<60;i++){const r=len(z);if(dr*s>=1){o.uPh=i?clamp(Math.log(dr*s)/Math.log(dr/wp),0,1):1;break}if(r>4)break;if(skip&&fro()*R*p>1e-4*r){skip=false;K=i;o.uM=flat();o.uW0=dr*s}
+   if(!skip){const A=Math.acos(clamp(z[2]/r,-1,1))*p+P[5],B=Math.atan2(z[1],z[0])*p;rowsBuf.set([...z,r*r,Math.sin(A),Math.cos(A),Math.sin(B),Math.cos(B),r**p,Math.hypot(z[0],z[1]),0,0],12*n++)}
+   const add0=[0,1,2].map(k=>cl[k]*(1-P[1])+jc[k]*P[1]),z1=step(z,0,add0);
+   if(skip){const h=1e-6*r,J=[0,1,2].map(k=>{const a=z.slice(),b=z.slice();a[k]+=h;b[k]-=h;const A=step(a,0,[0,0,0]),B=step(b,0,[0,0,0]);return A.map((v,j)=>(v-B[j])/(2*h))});M=[0,1,2].map(a=>[0,1,2].map(c=>J[0][a]*M[0][c]+J[1][a]*M[1][c]+J[2][a]*M[2][c]+(a===c?s*(1-P[1]):0)))}
+   wp=dr;dr=r**(p-1)*p*dr+1;z=z1}
+  if(skip){K=i;o.uM=flat();o.uW0=dr*s}o.uZ=z;o.uK=K;o.uT=i;o.uN=o.uT+it;return o}
+ const isB=f==='box',isA=f==='kali',G=P[0],Gb=small(G),lo0=isB||isA?P[1]:0,hi0=isB||isA?1:P[0],loB=small(lo0),hiB=small(hi0);
+ const cs=(isB?[P[2],P[2],P[2]]:[P[1],P[2],P[3]]).map(small),addn=(isA?[P[5],P[6],P[7]]:[P[4],P[5],P[6]]).map(small),tr=[P[2],P[3],P[4]].map(small);
+ const ca=Math.cos(P[3]),sa=Math.sin(P[3]),cb=small(ca),sb=small(sa);let p=E.slice(),i=0,T=-1;
+ for(;i<700;i++){if(w*s>=1){T=i;o.uPh=i?clamp(Math.log(w*s)/Math.max(1e-9,Math.log(w/wp)),0,1):1;break}if(n>=158)break;
+  let N=M;if(isB){p=[mul(p[0],cb)-mul(p[1],sb),mul(p[0],sb)+mul(p[1],cb),p[2]];N=[M[0].map((v,c)=>ca*v-sa*M[1][c]),M[0].map((v,c)=>sa*v+ca*M[1][c]),M[2]]}
+  const rho=fro()*R;let ok=true,a,b=[0,0,0],g;
+  if(isA){a=p.map(num);ok=a.every(v=>Math.abs(v)>rho);g=a.map(v=>v>=0?1:-1);p=p.map((v,k)=>(v<0n?-v:v)+tr[k])}
+  else{a=p.map((v,k)=>num(-cs[k]-v));b=p.map((v,k)=>num(cs[k]-v));ok=a.every((v,k)=>Math.abs(v)>rho&&Math.abs(b[k])>rho);g=a.map((v,k)=>v<0&&b[k]>0?1:-1);p=p.map((v,k)=>2n*(v<-cs[k]?-cs[k]:v>cs[k]?cs[k]:v)-v)}
+  const r2=mul(p[0],p[0])+mul(p[1],p[1])+mul(p[2],p[2]),cB=r2<loB?loB:r2>hiB?hiB:r2,Z=p.map(num),rn=num(r2),c0=Math.max(num(cB),1e-20),l=isB||isA?num(loB-r2):-1e30,h=num(hiB-r2),dr=2*Math.sqrt(rn)*rho+rho*rho,inv=rn>=lo0&&rn<=hi0;
+  if(Math.abs(l)<=dr||Math.abs(h)<=dr||inv&&rho>3e-5*Math.sqrt(rn))ok=false;
+  if(skip&&!ok){skip=false;K=i;o.uM=flat();o.uW0=w*s}
+  const kn=G/c0;
+  if(skip){N=N.map((r,k)=>r.map(v=>v*g[k]));if(inv){const q=[0,1,2].map(c=>2*(Z[0]*N[0][c]+Z[1]*N[1][c]+Z[2]*N[2][c])/rn);N=N.map((r,k)=>r.map((v,c)=>v-Z[k]*q[c]))}M=N.map((r,k)=>r.map((v,c)=>v*kn+(isB&&k===c?s:0)))}
+  else{const f=v=>clamp(v,-1e30,1e30);rowsBuf.set([...a,c0,...b,f(l),...Z,f(h)].map(v=>Math.abs(v)<1e-37?0:v),12*n);n++}
+  const kb=(cB>0n?Gb*ONE/cB:Gb);p=p.map((v,k)=>mul(v,kb)+(isB?E[k]:addn[k]));wp=w;w=w*Math.abs(kn)+(isB||isA?1:0)}
+ if(T<0)T=i;if(skip){K=T;o.uM=flat();o.uW0=w*s}
+ o.uK=K;o.uT=T;o.uN=T+it;o.uZ=p.map(num);o.uC0=Math.abs(G)**(1-it)/(w*s);return o}
+let orbTex;function upOrbit(p){const o=orbit3();fx.o=o;if(fx.flat){const q=S.cam.s;Object.assign(o,{uM:[q,0,0,0,q,0,0,0,q],uW0:q,uK:0,uT:0,uZ:o.uC})}orbTex??=gl.createTexture();gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,orbTex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,3,160,0,gl.RGBA,gl.FLOAT,rowsBuf);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);set(p,o);bind(p,'uO',3,orbTex)}
+/* ---------- GL plumbing ---------- */
+let par,progs={},vao;
+const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);return o};
+const VS='#version 300 es\nvoid main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}';
+function prog(key,src){let p=progs[key];if(!p){const o=gl.createProgram(),v=sh(gl.VERTEX_SHADER,VS),f=sh(gl.FRAGMENT_SHADER,src);gl.attachShader(o,v);gl.attachShader(o,f);gl.linkProgram(o);p=progs[key]={o,f,v,u:{},t0:performance.now()}}
+ if(p.ok)return p;if(p.bad)return null;
+ if(par&&!gl.getProgramParameter(p.o,par.COMPLETION_STATUS_KHR))return null;
+ if(!gl.getProgramParameter(p.o,gl.LINK_STATUS)){p.bad=1;const l=gl.getShaderInfoLog(p.f)||gl.getProgramInfoLog(p.o);console.error(key,l);say('This shader did not compile on your graphics chip');return null}
+ const n=gl.getProgramParameter(p.o,gl.ACTIVE_UNIFORMS);for(let i=0;i<n;i++){const a=gl.getActiveUniform(p.o,i),k=a.name.replace('[0]','');p.u[k]={l:gl.getUniformLocation(p.o,a.name),t:a.type,a:a.size>1||a.name.endsWith('[0]')}}p.ok=1;return p}
+function set(p,o){for(const k in o){const u=p.u[k];if(!u)continue;const v=o[k];if(u.a)gl.uniform1fv(u.l,v);else if(u.t===gl.FLOAT)gl.uniform1f(u.l,v);else if(u.t===gl.INT)gl.uniform1i(u.l,v);else if(u.t===gl.FLOAT_VEC2)gl.uniform2fv(u.l,v);else if(u.t===gl.FLOAT_VEC3)gl.uniform3fv(u.l,v);else if(u.t===gl.FLOAT_VEC4)gl.uniform4fv(u.l,v);else if(u.t===gl.FLOAT_MAT3)gl.uniformMatrix3fv(u.l,false,v)}}
+function bind(p,name,unit,tex){const u=p.u[name];if(!u)return;gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,tex);gl.uniform1i(u.l,unit)}
+function target(w,h,int,lin){gl.activeTexture(gl.TEXTURE7);const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);const[i,f,y]=int==='u'?[gl.RG16UI,gl.RG_INTEGER,gl.UNSIGNED_SHORT]:int==='8'?[gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE]:[gl.RGBA16F,gl.RGBA,gl.HALF_FLOAT];gl.texImage2D(gl.TEXTURE_2D,0,i,w,h,0,f,y,null);
+ for(const[k,v]of[[gl.TEXTURE_MIN_FILTER,lin?gl.LINEAR:gl.NEAREST],[gl.TEXTURE_MAG_FILTER,lin?gl.LINEAR:gl.NEAREST],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
+ const f2=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,f2);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);return{t,f:f2,w,h}}
+const free=t=>{if(t){free(t.raw);gl.deleteTexture(t.t);gl.deleteFramebuffer(t.f)}};
+const draw=(t,w,h)=>{gl.bindFramebuffer(gl.FRAMEBUFFER,t?t.f:null);gl.viewport(0,0,w??t.w,h??t.h);gl.drawArrays(gl.TRIANGLES,0,3)};
+/* ---------- uniforms ---------- */
+let refTex,tabTex,R2={key:''};
+// an orbit in fixed point with just enough bits; stored as (x, y, exponent) so that near-zero points keep their digits
+function orbit(x0,y0,cx,cy,it,s,ship){const P=BigInt(Math.min(1100,96+Math.ceil(2*Math.max(0,-Math.log2(s))))),sh=BITS-P,one=2**-40;let x=x0>>sh,y=y0>>sh;const a=cx>>sh,b=cy>>sh,four=64n<<P,out=[];
+ const N=n=>{const g=n<0n?-n:n;return g>>1000n?Number(n>>(P-900n))*2**-900:Number(n)*2**-Math.min(600,Number(P))*2**-Math.max(0,Number(P)-600)};
+ for(let n=0;n<=it;n++){out.push(N(x),N(y));const xx=x*x>>P,yy=y*y>>P;if(xx+yy>four)break;let t=x*y;if(ship&&t<0n)t=-t;y=(t>>(P-1n))+b;x=xx-yy+a}
+ return out}
+function ref(){if(S.f2===3)return;const it=iters(),s=S.v.s,k=S.f2,key=[k,S.J,k===1?it:0].join();const cx=big(S.v.x),cy=big(S.v.y);let ox=0,oy=0,ok=R2.key===key&&R2.it>=it&&s<=R2.s*1.01&&s>=R2.s*1e-9;
+ if(ok){ox=num(cx-R2.x)/s;oy=num(cy-R2.y)/s;ok=Math.hypot(ox,oy)<6&&(k!==0||s>R2.s*1e-3)}
+ if(!ok){ox=oy=0;const n=Math.ceil(it*1.3);let a,b=[];if(k===1){const jx=small(S.J[0]),jy=small(S.J[1]);a=orbit(cx,cy,jx,jy,n,s);b=orbit(0n,0n,jx,jy,n,s)}else a=orbit(0n,0n,cx,cy,n,s,k===2);
+  while(a.length<4)a.push(0);R2={key,it:n,s,x:cx,y:cy,len:a.length/2,len2:b.length/2,skip:0,lv:new Array(20).fill(-1)};
+  const all=a.concat(b),H=Math.ceil(all.length/2048),d=new Float32Array(4096*H);
+  for(let i=0;i<all.length/2;i++){let x=all[2*i],y=all[2*i+1],e=0;const m=Math.max(Math.abs(x),Math.abs(y));if(m>0&&m<1e-18&&k!==2){e=Math.floor(Math.log2(m));x=x/2**e;y=y/2**e}d[4*i]=x;d[4*i+1]=y;d[4*i+2]=e}
+  up(refTex??=gl.createTexture(),1024,H,d);if(k===0&&s<1e-3)table(a,s*9)}
+ return[ox,oy]}
+function up(t,w,h,d){gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,w,h,0,gl.RGBA,gl.FLOAT,d);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST)}
+// linear steps w -> A w + B c, valid while |w| < r; each level joins two steps of the level below
+function table(z,dc){let n=z.length/2-2;if(n<16)return;let c=new Float64Array(5*n);for(let i=0;i<n;i++){const x=2*z[2*i+2],y=2*z[2*i+3];c.set([x,y,1,0,Math.hypot(x,y)*2**-23],5*i)}
+ const out=[];let tot=0;for(let v=1;v<20;v++){const h=n>>1;if(!h)break;const d=new Float64Array(5*h);
+  for(let i=0;i<h;i++){const p=10*i,q=p+5,ax=c[p],ay=c[p+1],bx=c[p+2],by=c[p+3],Ax=c[q],Ay=c[q+1],X=Ax*ax-Ay*ay,Y=Ax*ay+Ay*ax,U=Ax*bx-Ay*by+c[q+2],V=Ax*by+Ay*bx+c[q+3];let r=Math.max(0,Math.min(c[p+4],(c[q+4]-Math.hypot(bx,by)*dc)/Math.hypot(ax,ay)));if(!(r>0)||!isFinite(X+Y+U+V))r=0;d.set([X,Y,U,V,r],5*i)}
+  c=d;n=h;if(v>2){R2.lv[v]=tot;tot+=n;out.push(d)}}
+ if(!tot)return;const H=Math.ceil(2*tot/2048),t=new Float32Array(8192*H);let o=0;
+ for(const d of out)for(let i=0;i<d.length;i+=5){const f=(x,y,k,w)=>{const m=Math.max(Math.abs(x),Math.abs(y)),e=m>0&&isFinite(m)?Math.floor(Math.log2(m)):0;t[o++]=x/2**e||0;t[o++]=y/2**e||0;t[o++]=e;t[o++]=w};f(d[i],d[i+1],0,d[i+4]>0?Math.log2(d[i+4]):-1e30);f(d[i+2],d[i+3],0,0)}
+ up(tabTex??=gl.createTexture(),2048,H,t);R2.skip=1}
+const iters=()=>Math.round(Math.min(60000,S.D.it*(1+.22*Math.max(0,-Math.log2(S.v.s)))));
+const MIN2=[1e-290,1e-290,1e-90,3e-5],minS=()=>MIN2[S.f2];
+function u2(p){const o=ref()||[0,0],s=S.v.s,e=Math.floor(Math.log2(s));set(p,{uKind:S.f2,uMax:iters(),uLen:R2.len||2,uLen2:R2.len2||2,uS:s<1e-36?0:s,uSm:s/2**e,uSe:e,uOff:o,uSkip:fx.noskip?0:R2.skip||0,uC:[+S.v.x,+S.v.y],uJ:S.J,uSlice:S.B});if(p.u.uLv)gl.uniform1iv(p.u.uLv.l,R2.lv||new Array(20).fill(-1));if(!tabTex)up(tabTex=gl.createTexture(),1,1,new Float32Array(4));if(!refTex)up(refTex=gl.createTexture(),1,1,new Float32Array(4));bind(p,'uRef',2,refTex);bind(p,'uTab',4,tabTex)}
+const key3=()=>S.f3+(S.L.sea?'~':'');
+const src3=()=>HEAD+(S.L.sea?'#define SEA\n':'')+(S.f3==='temple'||S.f3==='kali'?'#define FF .7\n':'')+MAIN3+DE3[S.f3]+BODY3;
+const mainProg=()=>S.mode==='3'?prog(key3(),src3()):S.mode==='2'?prog('2',HEAD+MAIN2):prog('w',HEAD+LAND);
+const nestW=()=>Math.min(blend,clamp((2.1-alt)/.9,0,1));
+function landU(){const W=S.W,P=S.path,n=P.length,f=phi(),lim=8*Math.max(alt,.02),z=clamp((f-.2)/.8,0,1),k=4**n,x=rel(n),K=a=>fmod(a<<BigInt(2*n),128);
+ return{uFade:n?Math.min(W.fade*k,lim):Math.max(2.4*alt,Math.min(W.fade,W.fade*(1-z)+Math.min(W.fade,lim)*z)),uSea:seaAt(),uBase:Number(baseOf(n).B)/k-(Math.abs(W.sea)<.0015?0:W.sea),uLift:[0,1,2,3].map(i=>n>i?baseOf(n-i).l:0),uSig:n>60?0:1/k,uPhi:f,uK:x.map(K),uKy:Number(baseOf(n).B%128n),uTop:Math.min(W.hill*1.12*k-Number(baseOf(n).B),n?Math.max(W.hill*229,S.wc.e[1]+W.hill*115):W.hill*8.8)+.01,
+  uNest:[...(n?P[n-1]:[0,0]),n?1:0,nestW()],uNest2:[...(n>1?P[n-2]:[0,0]),n>1?1:0],uNest3:[...(n>3?P[n-3]:[0,0]),S.foot&&n>3?1:0],uNest4:n>3?P[n-4]:[0,0],...(S.foot?{uFade:15}:{})}}
+function uniforms(p){
+ if(S.mode==='2'){u2(p);const c=PAL2[S.D.pal].map(h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255));set(p,{uProbe:0,c0:c[0],c1:c[1],c2:c[2],c3:c[3],uCyc:S.D.cyc,uShift:S.D.shift,uLines:S.D.lines});return}
+ const c=cam(),a=axes(c,camU());set(p,{uE:S.mode==='3'?[0,0,0]:c.e,uF:a.f,uR:a.r,uU:a.u,uUp:camU(),uProbe:0});
+ if(S.mode==='3'){const L=S.L,q=PAL3[L.pal].map(hex),P=S.P[S.f3];set(p,{cA:q[0],cB:q[1],cFog:q[2],cSun:q[3],uSun:sunDir(L.sy,L.sh,S.cam.u),uFade:L.fade,uLamp:L.lamp,uSunI:L.sun,uRough:L.rough,uVar:L.vary,uContrast:L.con,uUnit:F3[S.f3].unit,uSea:clamp(num(small(L.lvl)-S.cam.u.reduce((q,v,k)=>q+mul(big(S.cam.E[k]),small(v)),0n))/S.cam.s,-1e6,1e6),P:[...P.slice(1),0,0,0,0,0,0,0].slice(0,8)});upOrbit(p)}
+ else{const W=S.W,q=PALW[W.pal],h={};for(const k in q)h['c'+k[0].toUpperCase()+k.slice(1)]=hex(q[k]);set(p,{...h,uSun:sunDir(W.sy,W.sh,WU),...landU(),uHill:W.hill,uN:MAP,uCloud:W.cloud,uSat:+(W.pal==='Satellite')});bind(p,'tH',1,cur.t);bind(p,'tG',5,wide.t);bind(p,'tG2',6,(S.foot&&shown[0]||lows[S.path.length-2]||wide).t);set(p,{uFoot:S.foot,uPick:[0,0,0]});bind(p,'tG3',8,(shown[1]||wide).t);bind(p,'tG4',9,(shown[2]||wide).t)}}
+/* ---------- island map: mask, distance to the coast, then heights ---------- */
+const MAP=coarse?1024:2048,LOW=512;let mask,seedA,seedB,cur,wide,spare,job=null,blend=1,next=null,alt=.2;const lows=[];
+/* S.root is the whole map. S.path lists, for each step down, where the next map (four times finer) sits in the one before. */
+const rel=(n,P=S.path)=>{let x=0n,y=0n;for(let i=0;i<n;i++){const k=2n*BigInt(i);x+=small(P[i][0])>>k;y+=small(P[i][1])>>k}return[x,y]};
+const viewAt=(n,P=S.path)=>{const[x,y]=rel(n,P),s=S.root.s/4**n,rs=small(S.root.s),D=digits(s);return n?{x:dec(big(S.root.x)+mul(x,rs),D),y:dec(big(S.root.y)+mul(y,rs),D),s}:{...S.root}};
+const keyOf=(n,P)=>JSON.stringify([S.f2,S.root,P.slice(0,n),S.J,S.B,S.D.it,S.W.thick,S.W.flip,S.W.hill,S.W.rug,S.W.soft]);
+const shapeOf=(n,P)=>JSON.stringify([S.f2,S.root,P.slice(0,n),S.J,S.B,S.D.it,S.W.thick,S.W.flip]);let made=null;
+// The coast grows from the unsmoothed distances, so the smoothness setting never moves it.
+const rawOf=l=>S.W.soft>0?l.raw:l;
+const fmod=(a,m)=>{const M=BigInt(m)<<BITS;return num(((a%M)+M)%M)};
+/* Deep inland the ground is millions of times higher than you are. So every map measures heights from a base of its own, near the ground
+   at its middle. l: how far the base rose from the map above, B: the base itself, a whole number of any length. */
+const bases=new Map(),BASE0={l:0,B:0n},baseOf=(n,P=S.path)=>n?bases.get(keyOf(n,P))||BASE0:BASE0;
+function setBase(n,P,k){if(bases.has(k))return true;const p=prog('spot',HEAD+FETCH+'uniform sampler2D tX;uniform vec2 uAt;void main(){uint b=floatBitsToUint(fetch(tX,uAt).x);O=vec4(b&255u,(b>>8)&255u,(b>>16)&255u,b>>24)/255.;}');if(!p)return false;
+ const t=setBase.t??=target(1,1,'8'),b=new Uint8Array(4);gl.useProgram(p.o);set(p,{uRes:[1,1],uAt:P[n-1].map(v=>v*.5+.5)});bind(p,'tX',0,lows[n-1].t);draw(t);gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,b);
+ const h=4*new Float32Array(b.buffer)[0],q=baseOf(n-1,P),l=h>64||q.B&&h<-64?Math.round(h):0;if(bases.size>4000){const own=new Set(P.map((_,i)=>keyOf(i+1,P)).concat(S.path.map((_,i)=>keyOf(i+1,S.path))));for(const o of[...bases.keys()].slice(0,2000))if(!own.has(o))bases.delete(o)}bases.set(k,{l,B:4n*q.B+BigInt(l)});return true}
+// Draws map n into t, a strip per frame so that a slow graphics chip never stalls. True once it is ready.
+function bakeInto(t,n,P){const k=keyOf(n,P);if(t.key===k)return true;if(n&&(!low(n-1,P)||!setBase(n,P,k)))return false;
+ const pm=prog('mask',HEAD+MASK),ps=prog('seed',HU+SEEDF),pj=prog('jump',HU+JUMP),ph=prog('height',HEAD+HEIGHT);if(!pm||!ps||!pj||!ph)return false;
+ mask??=target(MAP,MAP);seedA??=target(MAP,MAP,'u');seedB??=target(MAP,MAP,'u');
+ const N=t.w,R={uRes:[N,N],uJit:[0,0],uSeed:0},id=k+N;if(job?.k!==id)job={k:id,row:0};baked=true;
+ const sk=shapeOf(n,P)+N;if(made!==sk){made=null;
+ const keepV=S.v;S.v=viewAt(n,P);gl.useProgram(pm.o);set(pm,R);{const[x,y]=rel(n,P),f=a=>fmod((a*12n)<<BigInt(2*n),1024);set(pm,{uThick:Math.min(Math.max(S.W.thick,.001)*4**n,1e4),uFlip:+S.W.flip,uLev:n,uPo:n?P[n-1]:[0,0],uCell:[f(x),f(y)]})}u2(pm);bind(pm,'tP',5,n?rawOf(lows[n-1]).t:seedNone());const step=S.W.thick*4**n>30&&N===LOW?N:N/2**clamp(Math.ceil(Math.log2(iters()/60))-(N<MAP?2:0),N<MAP?0:3,6);S.v=keepV;
+ gl.enable(gl.SCISSOR_TEST);gl.scissor(0,job.row,N,step);draw(mask,N,N);gl.disable(gl.SCISSOR_TEST);job.row+=step;if(job.row<N)return false;
+ job=null;gl.useProgram(ps.o);set(ps,R);bind(ps,'tM',0,mask.t);draw(seedA,N,N);gl.useProgram(pj.o);set(pj,R);
+ for(let s=N/2;s>=1;s>>=1){set(pj,{uStep:s});bind(pj,'tS',0,seedA.t);draw(seedB,N,N);[seedA,seedB]=[seedB,seedA]}
+ made=sk}job=null;
+ const[x,y]=rel(n,P),ox=[],oy=[];for(let j=-8;j<8;j++){const J=j+2*n,f=a=>J<0?0:fmod((a*5n)<<BigInt(J),1024);ox.push(f(x));oy.push(f(y))}
+ gl.useProgram(ph.o);set(ph,R);set(ph,{uHill:S.W.hill,uRug:S.W.rug*(1-S.W.soft),uRound:S.W.soft,uLift:baseOf(n,P).l,uBase:Math.min(Number(baseOf(n,P).B),1e6),uFine:t.low?2:4,uSig:Math.max(4**-n,1e-30),uLev:n,uOx:ox,uOy:oy,uCr:[num(x),num(y)],uPo:n?P[n-1]:[0,0]});bind(ph,'tM',0,mask.t);bind(ph,'tS',1,seedA.t);bind(ph,'tP',5,n?lows[n-1].t:mask.t);draw(t);
+ if(t.low&&S.W.soft>0){t.raw??=target(LOW,LOW,0,1);set(ph,{uRound:0});bind(ph,'tP',5,n?lows[n-1].raw.t:mask.t);draw(t.raw)}
+ mips(t);t.key=k;
+ return true}
+let none0;function seedNone(){return(none0??=target(1,1,0,1)).t}
+function mips(t){gl.activeTexture(gl.TEXTURE7);gl.bindTexture(gl.TEXTURE_2D,t.t);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.generateMipmap(gl.TEXTURE_2D)}
+// Small copies of the wider maps. Each is drawn only from the one above it, so a saved place rebuilds exactly the same land.
+function low(n,P){const k=keyOf(n,P);if(lows[n]?.key===k)return true;if(n&&!low(n-1,P))return false;if(job&&job.k!==k+LOW)job=null;if(S.foot&&shown.includes(lows[n]))lows[n]=null;lows[n]??=target(LOW,LOW,0,1);lows[n].low=1;return bakeInto(lows[n],n,P)}
+function bake(){cur??=target(MAP,MAP,0,1);wide??=target(MAP,MAP,0,1);spare??=target(MAP,MAP,0,1);const P=S.path,n=P.length;if(S.foot&&shown.key===keyOf(n,P)&&cur.key===shown.key)return true;
+ if(!bakeInto(cur,n,P)||n&&!bakeInto(wide,n-1,P)||n>1&&!low(n-2,P)){next=null;return false}if(S.foot)view(P);return true}
+/* ---------- on foot ---------- */
+// The walker is EYE tall in units of the map underfoot. shown: the wider maps in view, kept while new ones are drawn.
+const EYE=.02;let shown=[],spare2,ground=null,land=false,turn=false,footSp=[0,0],picking=false;
+function view(P){const n=P.length,old=shown;shown=[2,3,4].map(i=>lows[n-i]);shown.key=keyOf(n,P);old.forEach(t=>{if(t&&!shown.includes(t)&&!lows.includes(t))free(t)})}
+const r7=v=>+v.toFixed(7);
+// The same spot, with every map in the chain (down to depth m) centered well enough around it.
+function chain(P,c,m,lim=.42){const at=[[...c]];for(let k=P.length;k>0;k--)at.unshift([at[0][0]/4+P[k-1][0],at[0][1]/4+P[k-1][1]]);
+ const Q=[];let q=at[0];for(let k=1;k<=m;k++){const o=P[k-1],ch=o&&[(q[0]-o[0])*4,(q[1]-o[1])*4],L=k>1?.86:.97,far=k===m?lim:.65;
+  if(ch&&Math.max(Math.abs(ch[0]),Math.abs(ch[1]))<=far){Q.push(o);q=ch}else{const w=[r7(clamp(q[0],-L,L)),r7(clamp(q[1],-L,L))];Q.push(w);q=[(q[0]-w[0])*4,(q[1]-w[1])*4]}}
+ return{P:Q,c:q}}
+function dig(){const p=mainProg();if(!p||S.mode!=='w')return false;const N=512,t=dig.t??=target(N,N,'8');gl.useProgram(p.o);uniforms(p);set(p,{uRes:[N,N],uJit:[0,0],uPick:[0,0,-1]});draw(t);set(p,{uPick:[0,0,0]});const b=new Uint8Array(N*N*4);gl.readPixels(0,0,N,N,gl.RGBA,gl.UNSIGNED_BYTE,b);ground={h:new Float32Array(b.buffer),key:cur.key,N,w:nestW()};return true}
+function high(x,z){const N=ground.N,u=clamp((x*.5+.5)*N-.5,0,N-1.001),v=clamp((z*.5+.5)*N-.5,0,N-1.001),i=u|0,j=v|0,f=u-i,g=v-j,h=ground.h,k=j*N+i;return(h[k]*(1-f)+h[k+1]*f)*(1-g)+(h[k+N]*(1-f)+h[k+N+1]*f)*g}
+// The ground (or sea) right below the camera, as drawn now. Null while the map is being redrawn.
+function floorY(){const c=S.wc;if(!cur||cur.key!==keyOf(S.path.length,S.path))return null;if(Math.max(Math.abs(c.e[0]),Math.abs(c.e[2]))>.99)return seaAt();if((ground?.key!==cur.key||Math.abs(ground.w-nestW())>.04)&&!dig())return null;return Math.max(high(c.e[0],c.e[2]),seaAt())}
+/* When the land settings change, the ground moves under you: keep the same height above it, or keep standing on it. */
+let seen=null,pend=null,later=null;const LANDK=['hill','rug','soft','sea','thick'],landOf=W=>Object.fromEntries(LANDK.map(k=>[k,W[k]])),landKey=()=>JSON.stringify([S.f2,S.J,S.B,S.D.it,S.W.flip,landOf(S.W)]);
+function watch(){if(!seen||seen.q===landKey())return;if(seen.root===JSON.stringify(S.root)&&!S.foot&&pend===null&&cur?.key===seen.key){const c=S.wc,in_=Math.max(Math.abs(c.e[0]),Math.abs(c.e[2]))<=.99;if(!in_||ground?.key===cur.key&&Math.abs(ground.w-nestW())<.04||dig())pend=Math.max(c.e[1]-Math.max(in_?high(c.e[0],c.e[2]):-1e9,seen.sea),.004)}seen=null}
+// Flying: a new map or a steep wall must never leave you inside the land.
+function stayAbove(){const c=S.wc;if(S.foot||Math.max(Math.abs(c.e[0]),Math.abs(c.e[2]))>.99||cur.key!==keyOf(S.path.length,S.path))return;if(ground?.key!==cur.key&&(probe[0]>.2||!dig()))return;const f=high(c.e[0],c.e[2])+.003;if(c.e[1]<f){c.e[1]=f;touch()}}
+function settle(){if(!S.rel){S.rel=1;if(!S.foot)S.wc.e[1]-=Number(baseOf(S.path.length).B)}
+ if(S.foot){if(!seen)land=true;pend=null}else if(pend!==null){const f=floorY();if(f!==null){S.wc.e[1]=f+pend;pend=null;touch();keep()}}
+ seen=now_();if(later){Object.assign(S.W,later);later=null;ui();touch();keep()}}
+const now_=()=>({q:landKey(),root:JSON.stringify(S.root),key:cur.key,sea:seaAt()});
+const seaAt=()=>Math.max((Math.abs(S.W.sea)<.0015?0:S.W.sea)*4**S.path.length-Number(baseOf(S.path.length).B),-1e5);
+// Walk: a finger at the bottom left or the keys choose the way, the ground carries you, and deep water stops you.
+function walk(dt,k){const c=S.wc;if(ground?.key!==cur?.key||!ground)return;const sea=seaAt(),deep=sea-EYE*.35,G=high(c.e[0],c.e[2]);
+ if(land){c.e[1]=Math.max(G,deep)+EYE;land=false;touch();
+  // Start with an open view: turn away only if a slope fills the picture ahead.
+  if(turn){turn=false;let best=1e9,by=c.y;for(let i=0;i<24;i++){const y=c.y+(i%2?1:-1)*Math.ceil(i/2)*Math.PI/12,d=axes({...c,y,p:0},WU).f;let up=0;for(let q=.03;q<.9;q*=1.25){const x=c.e[0]+d[0]*q,z=c.e[2]+d[2]*q;if(Math.max(Math.abs(x),Math.abs(z))<.99)up=Math.max(up,(high(x,z)-c.e[1])/q)}const v=Math.max(up,.12)+i*.004;if(v<best){best=v;by=y}}c.y=by}}
+ const f=axes({...c,p:0},WU).f,l=Math.hypot(f[0],f[2])||1,fx_=f[0]/l,fz=f[2]/l,ax=axes({...c,p:0},WU).r;let a=k('KeyD')-k('KeyA')+stick[0],b=k('KeyW')-k('KeyS')+stick[1]+(cruise&&!stick[0]&&!stick[1]?1:0);const q=Math.max(1,Math.hypot(a,b));
+ const sp=EYE*6*S.spd*(k('ShiftLeft')+k('ShiftRight')?4:1)/q;const w=[(fx_*b+ax[0]*a)*sp,(fz*b+ax[2]*a)*sp];footSp=footSp.map((v,i)=>v+(w[i]-v)*Math.min(1,dt*8));
+ const nudge=push*Math.min(1,dt*6);push-=nudge;const side=slip*Math.min(1,dt*6);slip-=side;let dx=footSp[0]*dt+(fx_*nudge+ax[0]*side)*EYE*4,dz=footSp[1]*dt+(fz*nudge+ax[2]*side)*EYE*4;
+ // Slow down near the edge of the map underfoot until the next one is ready. Past the edge the ground would be unknown.
+ {const s=(e,d)=>e*d>0?clamp((.92-Math.abs(e))/.22,0,1):1,sx=s(c.e[0],dx),sz=s(c.e[2],dz),wait=Math.min(sx,sz)<.35&&Math.hypot(dx,dz)>EYE*.002;dx*=sx;dz*=sz;if(wait&&!hint)hint=AHEAD;else if(!wait&&hint===AHEAD)hint=''}
+ const L=Math.hypot(dx,dz);
+ if(L>EYE*1e-4){const e=EYE*.3,rise=(high(c.e[0]+dx/L*e,c.e[2]+dz/L*e)-G)/e,s=1/(1+1.3*Math.max(0,rise));dx*=s;dz*=s;const ok=(x,z)=>{const h=high(x,z);return h>deep||h>=G},X=c.e[0],Z=c.e[2];
+  if(ok(X+dx,Z+dz)){c.e[0]+=dx;c.e[2]+=dz}else if(ok(X+dx,Z))c.e[0]+=dx;else if(ok(X,Z+dz))c.e[2]+=dz;touch()}
+ const y=Math.max(high(c.e[0],c.e[2]),deep)+EYE,d=y-c.e[1];if(Math.abs(d)>EYE*.002){c.e[1]=Math.max(c.e[1]+d*Math.min(1,dt*9),y-EYE*.45);touch()}}
+// Before you reach the edge of the map underfoot, the next one is drawn around you.
+function pace_(){const c=S.wc,P=S.path,n=P.length;alt=.5;phs=1;blend=1;
+ if(!next){if(Math.max(Math.abs(c.e[0]),Math.abs(c.e[2]))<=.42)return;const q=chain(P,[c.e[0],c.e[2]],n);if(q.P.every((o,i)=>o[0]===P[i][0]&&o[1]===P[i][1]))return;next={foot:1,P:q.P}}
+ const Q=next.P,same=wide.key===keyOf(n-1,Q);if(!bakeInto(spare,n,Q))return;if(!same){spare2??=target(MAP,MAP,0,1);if(!bakeInto(spare2,n-1,Q))return}
+ {let q=0n;for(let i=1;i<=n;i++)q=4n*q+BigInt(baseOf(i,P).l-baseOf(i,Q).l);c.e[1]+=Number(q)}
+ for(let i=0;i<n;i++){const m=4**(n-i);c.e[0]+=(P[i][0]-Q[i][0])*m;c.e[2]+=(P[i][1]-Q[i][1])*m}
+ [cur,spare]=[spare,cur];if(!same)[wide,spare2]=[spare2,wide];S.path=Q;S.v=viewAt(n);next=null;view(Q);dig();touch()}
+// Find the land under a tap, then stand there.
+function stand(px_,py){const p=mainProg();if(!p||!cur||cur.key!==keyOf(S.path.length,S.path))return;const t1=stand.t??=target(1,1,'8'),b=new Uint8Array(4),X=px_,Y=py,near=26/stage.clientHeight;let t=0;
+ // a finger is wide: if the exact spot is water, take land right beside it
+ for(let i=0;i<17;i++){const q=i?near*(i>8?2:1):0;px_=X+Math.cos(i*.7854)*q;py=Y+Math.sin(i*.7854)*q;gl.useProgram(p.o);uniforms(p);set(p,{uRes:[W,H],uJit:[0,0],uPick:[px_,py,1]});draw(t1);gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,b);set(p,{uPick:[0,0,0]});const v=new Float32Array(b.buffer)[0];if(!i||v>0)t=v;if(v>0||t===-1)break}
+ if(!(t>0)){hint=t===-2?'That is water. Tap a spot on the land.':'That is sky. Tap a spot on the land.';touch();return}
+ const c=S.wc,a=axes(c,WU),d=nrm([0,1,2].map(i=>a.f[i]*1.5+a.r[i]*px_+a.u[i]*py)),n=S.path.length,m=Math.max(4,n,n+Math.round(Math.log(.5/clamp(alt,1e-4,2))/Math.log(4))),q=chain(S.path,[c.e[0]+d[0]*t,c.e[2]+d[2]*t],m);
+ if(S.root.s/4**m<minS()){hint='This is as deep as this fractal goes. Fly up a little and try again.';touch();return}
+ mark();pick(false);if(innerWidth<=760&&!document.body.classList.contains('bare'))bare();if(cruise)$('cruise').click();S.foot=1;S.path=q.P;S.v=viewAt(m);c.e=[q.c[0],EYE*2,q.c[1]];c.p=-.04;land=turn=true;ground=null;next=null;fresh=0;alt=.5;phs=1;blend=1;push=0;vel=[0,0,0];footSp=[0,0];ui();touch();keep()}
+let hint='';const AHEAD='Drawing the land ahead';const pick=v=>{picking=v;hint=v?'Tap the spot where you want to stand':'';say(hint);ui()};
+function takeOff(){mark();if(hint===AHEAD)hint='';if(cruise)$('cruise').click();const c=S.wc;S.foot=0;ground=null;next=null;c.e[1]+=.5;c.p=-.5;alt=.5;fresh=2;probe.fill(.5);vel=[0,0,0];ui();touch();keep()}
+/* Endless descent: before you get low, a map four times finer is drawn in the background and takes over the ground near you.
+   The camera's numbers are rescaled at each swap, so they never get small. */
+let phs=.5;const phi=()=>clamp(phs,0,1);
+function shift(k,o,l){const c=S.wc;c.e=k>1?[(c.e[0]-o[0])*4,c.e[1]*4-l,(c.e[2]-o[1])*4]:[c.e[0]/4+o[0],(c.e[1]+l)/4,c.e[2]/4+o[1]];alt*=k;phs-=Math.log(k)/Math.log(4);pk*=k;probe=probe.map(v=>v*k);vel=vel.map(v=>v*k)}
+const overLand=()=>S.wc.e[1]-probe[0]>seaAt()+Math.max(.05,2*probe[0]*(S.W.sea?1:0));
+function levels(dt){if(S.foot){if(ground?.key!==cur.key)dig();if(land&&ground?.key===cur.key){const c=S.wc;c.e[1]=Math.max(high(c.e[0],c.e[2]),seaAt()-EYE*.35)+EYE}pace_();return}if(fresh){touch();return}const c=S.wc,P=S.path,n=P.length,far=(x,y)=>Math.max(Math.abs(x),Math.abs(y)),r7=v=>+v.toFixed(7);const pt=clamp(Math.log(2/Math.max(alt,1e-6))/Math.log(4),0,1);if(Math.abs(pt-phs)>.01){phs+=(pt-phs)*Math.min(1,dt*4);touch()}if(blend<1){blend=Math.min(1,blend+dt*2);touch()}
+ if(!next){const a=axes(c,WU).f,h=Math.hypot(a[0],a[2])||1,A=Math.min(alt*.6*h,.14),x=c.e[0]+a[0]/h*A,y=c.e[2]+a[2]/h*A;
+  if(n&&alt>2.2)next={up:1,P:P.slice(0,-1)};
+  else if(n&&far(c.e[0],c.e[2])>.65){const o=[r7(P[n-1][0]+x/4),r7(P[n-1][1]+y/4)];next=far(...o)<.86?{side:o,P:[...P.slice(0,-1),o]}:{up:1,P:P.slice(0,-1)}}
+  else if(alt<.95&&(probe[5]<8&&Math.abs(S.W.sea)*4**(n+1)<1.5||overLand())&&S.v.s/4>minS()){const L=n?.86:.97,o=[r7(clamp(x,-L,L)),r7(clamp(y,-L,L))];next={down:o,P:[...P,o]}}}
+ if(!next)return;const N=next,m=N.P.length;
+ if(N.up){if(m&&!bakeInto(spare,m-1,N.P)||m>1&&!low(m-2,N.P))return;shift(.25,P[n-1],baseOf(n).l);[cur,wide,spare]=[wide,spare,cur];blend=1}
+ else{if(!bakeInto(spare,m,N.P))return;
+  if(N.down){if(alt>1.3){next=null;return}if(alt>.48)return;if(far((c.e[0]-N.down[0])*4,(c.e[2]-N.down[1])*4)>.7){next=null;return}shift(4,N.down,baseOf(m,N.P).l);[cur,wide,spare]=[spare,cur,wide];blend=0}
+  else{const o=P[n-1];c.e[0]+=(o[0]-N.side[0])*4;c.e[2]+=(o[1]-N.side[1])*4;c.e[1]+=baseOf(n).l-baseOf(n,N.P).l;[cur,spare]=[spare,cur];blend=0}}
+ S.path=N.P;S.v=viewAt(m);next=null;touch()}
+/* ---------- distance probe: tells the camera how close the surface is ---------- */
+let pf,pb,fence,probe=[.2,.2,.2,.2,.2,1,1,1,1,1,1,1,1,1],turn2=0,goal=null,pk=1,fresh=0;// pk: scale change since the last probe was sent
+// Dive in 2D: hold on to one spot near the edge of the fractal, in exact coordinates, and pick a nearer one when the edge drifts away
+function spot(q){const v=q.map(a=>a>.985?0:2**(a*32-24)),f=fence2;if(!f)return;let b=-1,m=1e9;for(let i=0;i<14;i++)if(v[i]){const t=Math.abs(Math.log2(v[i]/.02));if(t<m){m=t;b=i}}if(b<0){goal=null;zr=-1.5;return}const g=v[0];if(v[b]>.5)lost=true;else if(v[b]<.04)lost=false;zr=lost?-1.6:v[b]>.3?.3:.9;if(lost){goal=null;return}if(goal&&g&&g<.12&&g>1e-6||!b&&goal)return;const a=b*2.39996+f.a,r=f.r*Math.sqrt(b/13);goal={x:f.x+small((f.gx+Math.cos(a)*r)*f.s),y:f.y+small((f.gy+Math.sin(a)*r)*f.s)};lastDe=v[b]}let zr=0,lastDe=.1,lost=false;
+let fence2=null;
+function doProbe(p){pf??=target(14,1,'8');if(!pb){pb=gl.createBuffer();gl.bindBuffer(gl.PIXEL_PACK_BUFFER,pb);gl.bufferData(gl.PIXEL_PACK_BUFFER,56,gl.STREAM_READ)}
+ if(fence){const r=gl.clientWaitSync(fence,0,0);if(r===gl.TIMEOUT_EXPIRED)return;gl.deleteSync(fence);fence=null;const b=new Uint8Array(56);gl.bindBuffer(gl.PIXEL_PACK_BUFFER,pb);gl.getBufferSubData(gl.PIXEL_PACK_BUFFER,0,b);gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);
+  const v=probe.map((_,i)=>(b[4*i]+b[4*i+1]/255)/255);if(S.mode==='2')spot(v);else{probe=v.map(q=>2**(q*32-(S.mode==='w'?20:24))*pk);if(fresh&&!--fresh){alt=probe[0];phs=clamp(Math.log(2/Math.max(alt,1e-6))/Math.log(4),0,1);touch()}}}
+ if(S.mode==='2'){turn2+=1.7;const s=S.v.s,x=big(S.v.x),y=big(S.v.y),g=goal?[num(goal.x-x)/s,num(goal.y-y)/s]:[0,0];fence2={a:turn2%6.283,r:goal?clamp(lastDe*3,.05,1):1,x,y,s,gx:g[0],gy:g[1]};set(p,{uProbe:fence2.r,uSeed:fence2.a,uJit:g})}else set(p,{uProbe:clamp(probe[0],1e-6,.5)});draw(pf);gl.bindBuffer(gl.PIXEL_PACK_BUFFER,pb);gl.readPixels(0,0,14,1,gl.RGBA,gl.UNSIGNED_BYTE,0);gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);pk=1;fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();set(p,{uProbe:0})}
+/* ---------- render loop ---------- */
+/* While you move, the picture is drawn smaller if the graphics chip can't keep up. 30 frames a second counts as keeping up, because
+   phones cap themselves there to save power, and frames that also draw a new map don't count. It never gets blurrier than floor(). */
+let pace=30,baked=false;const floor=()=>S.mode==='3'?.34:.45;
+let MAXN=20;let W=1,H=1,quick,samp,acc,scale=.6,tile=0,row=0,n=0,dirty=true,lastMove=0,wasMove=false,prev=0,want=[];
+function size(){const d=Math.min(devicePixelRatio||1,2);let w=stage.clientWidth*d,h=stage.clientHeight*d;const k=Math.min(1,Math.sqrt((coarse?1.5e6:2.6e6)/(w*h)));w=Math.max(2,Math.round(w*k));h=Math.max(2,Math.round(h*k));if(w===W&&h===H&&quick)return;W=w;H=h;cv.width=W;cv.height=H;[quick,samp,acc].forEach(free);quick=target(W,H,0,1);samp=target(W,H);acc=target(W,H);tile=W*H*.12;touch()}
+const touch=()=>{dirty=true;n=0;row=0;lastMove=performance.now()};
+const jit=i=>{const f=(b)=>{let r=0,q=1,k=i;while(k){q/=b;r+=q*(k%b);k=Math.floor(k/b)}return r-.5};return[f(2),f(3)]};
+function show(t,w,h,cw=W,ch=H){const p=prog('post',HEAD+POST);if(!p)return;gl.useProgram(p.o);set(p,{uRes:[cw,ch],uExp:S.mode==='3'?S.L.exp:S.mode==='w'?S.W.exp:1,uVig:S.mode==='3'?.9:S.mode==='w'?.25:0});bind(p,'tX',0,t.t);gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,W,H);
+ gl.drawArrays(gl.TRIANGLES,0,3)}
+let copyP;
+let zt=0;function readout(now){if(now-zt<150)return;zt=now;const m=S.mode==='3'?1/S.cam.s:(S.mode==='w'?S.root.s:[1.3,1.25,1.5,3][S.f2])/S.v.s,e=Math.floor(Math.log10(m)),lim=S.mode==='3'?S.cam.s<=lim3()*1.01:S.v.s<=minS()*1.01;
+ $('zoom').textContent=m<1.05?'':'Zoom '+(m<1e4?Math.round(m*10)/10+'×':m<1e6?Math.round(m).toLocaleString()+'×':'10'+String(e).replace(/\d/g,d=>'⁰¹²³⁴⁵⁶⁷⁸⁹'[d])+'×')+(lim?', the deepest this one goes':'')}
+function frame(now){requestAnimationFrame(frame);readout(now);const dt=Math.min(now-prev,250);prev=now;if(fx.hold)return;move(dt/1000);size();step(now,dt)}
+function step(now,dt){
+ const p=mainProg();prog('post',HEAD+POST);if(!p){if(!progs[S.mode==='3'?key3():S.mode]?.bad)say('Building the '+(S.mode==='3'?F3[S.f3].name:S.mode==='2'?'2D fractal':'islands')+' shader');return false}
+ if(S.mode==='w')watch();
+ if(S.mode==='w'&&!bake()){{const n=S.path.length;say(n>2?`Rebuilding this place, step ${Math.min(n,lows.filter((l,i)=>i<n&&l?.key===keyOf(i,S.path)).length+1)} of ${n}`:'Shaping the coastline')};dirty=true;return false}
+ if(S.mode==='w'){settle();levels(Math.min(dt,100)/1000);if(seen?.q===landKey()){seen.key=cur.key;seen.sea=seaAt()}stayAbove()}
+ if($('msg').textContent!==hint)say(hint);
+ const moving=dirty||now-lastMove<140;
+ gl.useProgram(p.o);
+ if(moving){if(wasMove&&dirty){if(!baked){pace+=(dt-pace)*.2;if(pace>50){scale=Math.max(floor(),scale*.93);pace=42}else if(pace<37)scale=Math.min(1,scale*1.03)}baked=false}
+  if(dirty){uniforms(p);const w=Math.max(2,Math.round(W*scale)),h=Math.max(2,Math.round(H*scale));
+   if(!quick||quick.w!==w||quick.h!==h){if(quick&&Math.abs(quick.w-w)<W*.04&&quick.w<=W){}else{free(quick);quick=target(w,h,0,1)}}
+   gl.useProgram(p.o);uniforms(p);set(p,{uRes:[quick.w,quick.h],uJit:[0,0],uSeed:1});draw(quick);if(S.mode!=='2'||cruise)doProbe(p);show(quick);tile=Math.max(quick.w*quick.h,W*8)}
+  wasMove=dirty;dirty=false;n=0;row=0;return false}
+ wasMove=false;if(n>=MAXN)return true;
+ if(row||n){if(dt>60)tile*=.75;else if(dt<24)tile*=1.25}
+ tile=clamp(tile,W*4,W*H);
+ const h=Math.min(H-row,Math.ceil(tile/W));uniforms(p);set(p,{uRes:[W,H],uJit:n?jit(n):[0,0],uSeed:n+1});gl.enable(gl.SCISSOR_TEST);gl.scissor(0,H-row-h,W,h);draw(samp);gl.disable(gl.SCISSOR_TEST);row+=h;
+ if(row>=H){row=0;copyP??=prog('copy',HEAD+'uniform sampler2D tX;uniform float uA;void main(){O=vec4(texelFetch(tX,ivec2(gl_FragCoord.xy),0).rgb,uA);}');copyP=prog('copy');if(!copyP)return false;
+  gl.useProgram(copyP.o);set(copyP,{uA:1/(n+1)});bind(copyP,'tX',0,samp.t);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);draw(acc);gl.disable(gl.BLEND);n++;show(acc)}
+ return n>=MAXN}
+/* ---------- movement ---------- */
+const keys=new Set();let stick=[0,0],cruise=false,push=0,vel=[0,0,0];
+function move(dt){if(S.mode==='2'){let z=0,x=0,y=0;if(keys.has('KeyW'))y++;if(keys.has('KeyS'))y--;if(keys.has('KeyD'))x++;if(keys.has('KeyA'))x--;if(keys.has('KeyE'))z++;if(keys.has('KeyQ'))z--;if(cruise){touch();z+=zr;if(goal){const gx=num(goal.x-big(S.v.x))/S.v.s,gy=num(goal.y-big(S.v.y))/S.v.s,k=Math.min(1,dt*2.5);if(Math.hypot(gx,gy)<3)pan(gx*k,gy*k)}}if(x||y)pan(x*dt,y*dt);if(z)zoom(Math.exp(-z*dt),0,0);return}
+ const c=cam();
+ // The look stick keeps turning while it is held. A gentle start makes small corrections easy.
+ if(turnV[0]||turnV[1]){const l=Math.hypot(...turnV),g=l**.7*(store.look||1)*dt;c.y-=turnV[0]*g*2.1;c.p=clamp(c.p+turnV[1]*g*1.5,-1.54,1.54);touch()}
+ const a=axes(c,camU()),k=q=>keys.has(q)?1:0;if(S.mode==='w'&&S.foot){walk(dt,k);return}if(S.mode==='w'){alt+=(probe[0]-alt)*Math.min(1,dt*3);if(probe[0]<.004){const f=floorY();c.e[1]+=Math.max(dt*.05,f===null?0:(f+.006-c.e[1])*Math.min(1,dt*10));touch()}}let w=[k('KeyD')-k('KeyA')+stick[0],k('KeyE')-k('KeyQ'),k('KeyW')-k('KeyS')+stick[1]];
+ if(cruise&&!keys.size&&!stick[0]&&!stick[1]&&!ptr.size&&!looker){w[2]=1;touch();if(S.mode==='3')aim(c,dt);else{w[2]=.75;let gx=0,gz=0;for(let i=6;i<14;i++){const q=(i-6)*Math.PI/4;gx-=probe[i]*Math.cos(q);gz-=probe[i]*Math.sin(q)}
+  if(Math.hypot(gx,gz)>1e-3*probe[0]){const wy=Math.atan2(gz,-gx);c.y+=Math.atan2(Math.sin(wy-c.y),Math.cos(wy-c.y))*Math.min(1,dt*.9)}const D=probe[5]+.8*probe[0],Y=c.e[1]-landU().uSea;c.p+=((D>12&&overLand()?-.5:clamp(clamp(.35-1.5*probe[0]/D,0,.35)-Math.atan2(Y,D),-.9,.3))-c.p)*Math.min(1,dt*2)}}
+ const d=clamp(probe[0],S.mode==='w'?.004:3e-5,.6),ahead=(probe[1]+probe[2]+probe[3]+probe[4])/4,sp=Math.max(d,Math.min(ahead*.5,d*4))*S.spd*(k('ShiftLeft')+k('ShiftRight')?6:2)*(S.mode==='w'&&next?.down?clamp((Math.min(alt,probe[0])-.2)/.25,.03,1):1); // wait for the finer map rather than outrun it
+ for(let i=0;i<3;i++)vel[i]+=(w[i]*sp-vel[i])*Math.min(1,dt*7);
+ const lim=d*.6/Math.max(dt,.001),v0=len(vel);if(v0>lim)vel=vel.map(q=>q*lim/v0);
+ const f=clamp(push*Math.min(1,dt*9),-.6,.6);push-=f;const fw=vel[2]*dt+f*d,s=len(vel)*dt+Math.abs(f*d);
+ if(s>d*1e-4){if(S.mode==='3'){go3(add(add([0,0,0].map((_,i)=>a.r[i]*vel[0]*dt),a.u,vel[1]*dt),a.f,fw));rescale(d,dt);touch();return}c.e=add(add(add(c.e,a.r,vel[0]*dt),a.u,vel[1]*dt),a.f,fw);if(S.mode==='w'){c.e[1]=Math.max(c.e[1],seaAt()+.002)}touch()}else push=0}
+// Dive: keep a surface in front. When nothing is ahead, turn towards the nearest thing that is in sight.
+let wob=0;function aim(c,dt){const q=probe.slice(5);wob+=dt;if(q[0]<200){c.y+=Math.sin(wob*.31)*dt*.05;return}let b=-1;for(let i=1;i<9;i++)if(q[i]<200&&(b<0||q[i]<q[b]))b=i;if(b<0){c.y+=dt*.7;c.p+=(-.2-c.p)*dt*.4;return}const a=(b-1)*Math.PI/4;c.y-=Math.cos(a)*dt*1.3;c.p=clamp(c.p+Math.sin(a)*dt*1.3,-1.5,1.5)}
+function go3(v){const c=S.cam,D=digits(c.s);c.E=c.E.map((e,i)=>dec(big(e)+small(v[i]*c.s),D))}
+// You shrink as you come close to a surface and grow again as you leave it, so the fade, the lamp and the speed always fit.
+function rescale(d,dt){const c=S.cam,U=F3[S.f3].unit;let g=0;if(d<.008*U)g=-Math.min(2,Math.log(.008*U/d));else if(d>.08*U&&c.s<1)g=Math.min(2,Math.log(d/(.08*U)));if(!g)return;
+ const s=clamp(c.s*Math.exp(g*Math.min(.3,dt*4)),lim3(),1),k=c.s/s;c.s=s;probe=probe.map(v=>v*k);vel=vel.map(v=>v*k)}
+function look(dx,dy){const c=cam(),k=1.35/stage.clientHeight;c.y+=dx*k;c.p=clamp(c.p+dy*k,-1.54,1.54);touch()}
+function pan(x,y){const s=S.v.s;S.v.x=dec(big(S.v.x)+small(x*s),digits(s));S.v.y=dec(big(S.v.y)+small(y*s),digits(s));touch()}
+function zoom(f,x,y){const s=clamp(S.v.s*f,minS(),3);const k=S.v.s-s;S.v.x=dec(big(S.v.x)+small(x*k),digits(s));S.v.y=dec(big(S.v.y)+small(y*k),digits(s));S.v.s=s;touch()}
+const pt=(x,y)=>{const r=cv.getBoundingClientRect();return[(2*(x-r.left)-r.width)/r.height,-(2*(y-r.top)-r.height)/r.height]};
+const ptr=new Map();
+// Touch: the left stick moves you, the right stick turns the view. Anywhere else one finger drags the scene along and two fingers pinch.
+let mover=null,looker=null,slip=0;const REACH=46,TIP='Left stick moves, right stick looks. Drag or pinch anywhere else.';
+// Only a touch that starts on a stick (or just beside it) uses it. How far you push it sets the speed.
+let turnV=[0,0];
+const tilt=(t,e)=>{let x=e.clientX-t.x,y=e.clientY-t.y;const l=Math.hypot(x,y)||1,k=Math.min(1,REACH/l),f=l<8?0:Math.min(1,(l-8)/(REACH-8))/l;t.el.firstElementChild.style.translate=`${x*k}px ${y*k}px`;return[x*f,-y*f]};
+const grab=(id,e)=>{const el=$(id),b=el.getBoundingClientRect(),x=b.left+b.width/2,y=b.top+b.height/2;if(!b.width||Math.hypot(e.clientX-x,e.clientY-y)>b.width/2+14)return null;return{id:e.pointerId,x,y,el}};
+const drop=t=>{if(t){t.el.firstElementChild.style.translate='';t.el.classList.remove('on')}};
+cv.addEventListener('pointerdown',e=>{if(hint===TIP){hint='';say('');store.tip=3;keep()}
+ if(e.pointerType!=='mouse'&&S.mode!=='2'&&!picking){const m=grab('sl',e),t=m||grab('sr',e);if(t){if(m?mover:looker)return;cv.setPointerCapture(e.pointerId);if(!ptr.size&&!mover&&!looker)mark();t.el.classList.add('on');if(m){mover=t;stick=tilt(t,e)}else{looker=t;turnV=tilt(t,e)}return}}
+ cv.setPointerCapture(e.pointerId);ptr.set(e.pointerId,[e.clientX,e.clientY]);cv.focus({preventScroll:true});tap=ptr.size===1?[e.clientX,e.clientY]:null;if(ptr.size===1&&!picking)mark()});
+// Slide the camera sideways so that the scene follows the finger. Over the islands this keeps your height.
+function drag(mx,my){if(S.foot){push+=my*.006;slip-=mx*.006;touch();return}
+ const c=cam(),x=axes(c,camU()),w=S.mode==='w',p=Math.max(probe[0],w?.004:1e-5),dn=Math.max(Math.sin(-c.p),.25),k=1.33*(w?p/dn:Math.min(probe[5],4*p,3))/stage.clientHeight;
+ let v=w?[-x.r[0]*mx*k,0,-x.r[2]*mx*k]:add(x.r.map(q=>-q*mx*k),x.u,my*k);
+ if(w){const l=Math.hypot(x.f[0],x.f[2])||1,q=my*k/dn;v[0]+=x.f[0]/l*q;v[2]+=x.f[2]/l*q}
+ const m=len(v),lim=.35*p;if(m>lim)v=v.map(q=>q*lim/m);if(S.mode==='3')go3(v);else c.e=add(c.e,v);touch()}
+cv.addEventListener('pointermove',e=>{if(mover?.id===e.pointerId){stick=tilt(mover,e);return}if(looker?.id===e.pointerId){turnV=tilt(looker,e);return}
+ const o=ptr.get(e.pointerId);if(!o)return;const a=[...ptr.values()],nw=[e.clientX,e.clientY];
+ if(a.length===1){const dx=nw[0]-o[0],dy=nw[1]-o[1],h=stage.clientHeight;if(S.mode==='2')pan(-2*dx/h,2*dy/h);else if(e.pointerType==='mouse')look(-dx,-dy);else if(!picking||!tap||Math.hypot(nw[0]-tap[0],nw[1]-tap[1])>10)drag(dx,dy);else return}
+ else{const other=a.find(q=>q!==o),l0=Math.hypot(o[0]-other[0],o[1]-other[1]),l1=Math.hypot(nw[0]-other[0],nw[1]-other[1]),mx=(nw[0]-o[0])/2,my=(nw[1]-o[1])/2;
+  if(S.mode==='2'){pan(-2*mx/stage.clientHeight,2*my/stage.clientHeight);zoom(l0/l1,...pt((nw[0]+other[0])/2,(nw[1]+other[1])/2))}
+  else{push+=Math.log(l1/l0)*(S.foot?4:2.2);drag(mx,my)}}
+ ptr.set(e.pointerId,nw)});
+let tap=null;for(const t of['pointerup','pointercancel'])cv.addEventListener(t,e=>{if(mover?.id===e.pointerId){drop(mover);mover=null;stick=[0,0];keep();return}if(looker?.id===e.pointerId){drop(looker);looker=null;turnV=[0,0];keep();return}if(picking&&tap&&t==='pointerup'&&Math.hypot(e.clientX-tap[0],e.clientY-tap[1])<10)stand(...pt(e.clientX,e.clientY));tap=null;ptr.delete(e.pointerId);keep()});
+let wheelT=0;cv.addEventListener('wheel',e=>{e.preventDefault();const now=performance.now();if(now-wheelT>800)mark();wheelT=now;const d=clamp(e.deltaY*(e.deltaMode?30:1),-240,240);if(S.mode==='2')zoom(Math.exp(d*.0022),...pt(e.clientX,e.clientY));else push-=d*.004;keep()},{passive:false});
+const typing=e=>/^(TEXTAREA|SELECT)$/.test(e.target.tagName)||e.target.type==='text';
+addEventListener('keydown',e=>{if(typing(e)||e.ctrlKey||e.metaKey||e.altKey)return;if(/^Key[WASDQE]$/.test(e.code)){if(!keys.size)mark();keys.add(e.code);e.preventDefault()}else if(/^Shift/.test(e.code))keys.add(e.code);else if(e.code==='KeyH')bare();else if(e.target===cv&&/^Arrow/.test(e.code)){const d={ArrowLeft:[40,0],ArrowRight:[-40,0],ArrowUp:[0,40],ArrowDown:[0,-40]}[e.code];S.mode==='2'?pan(-d[0]*.002,d[1]*.002):look(...d);e.preventDefault()}});
+addEventListener('keyup',e=>{keys.delete(e.code);keep()});addEventListener('blur',()=>{keys.clear();drop(mover);drop(looker);mover=looker=null;stick=[0,0];turnV=[0,0]});
+
+/* ---------- scenes ---------- */
+const sc3=(name,f,P,e,t,u,L)=>({name,mode:'3',f,set:s=>({mode:'3',f3:f,P:{...s.P,[f]:P},cam:from(e,t,u),L:{...DEFL,...L}})});
+const DEFL=copy(S.L);
+const sc2=(name,f2,x,y,s,D={},o={})=>({name,mode:'2',set:q=>({mode:'2',f2,v:{x,y,s},D:{...q.D,...D},...o})});
+const scw=(name,f2,x,y,s,Q,e,t,o={})=>({name,mode:'w',set:q=>{const c=from(e,t,WU);return{mode:'w',f2,v:{x,y,s},W:{...DEFW,...Q},wc:{e,y:c.y,p:c.p},path:[],foot:0,root:{x,y,s},...o}}});
+const DEFW=copy(S.W);
+const T=[12,2.6,.3,1,.12];
+const SC=[
+ sc3('Stone city','box',T,[2.3,4.4,1.9],[1.2,2,-.6],[0,0,1],{fade:.36,lamp:4,sun:.5}),
+ sc3('Carved wall','box',T,[2.3,4.6,1.1],[.3,2,.2],[0,0,1],{fade:2.2,lamp:2.8}),
+ sc3('Hanging towers','box',T,[3.4,3.4,2.2],[1,1.8,0],[0,0,1],{fade:1.8,lamp:3}),
+ sc3('Coral reef','klein',[12,1.15,.924,1.212,1.01,.21,.316,-.035,0],[.4825,2.9046,2.5199],[-9.25,.0357,2.95],[.04,0,1],{lamp:1.8,sun:1.4,vary:.7}),
+ sc3('Drowned ruins','klein',[13,1.147,.911,1.089,.933,.2857,.3238,-.057,.037],[.826,2.875,1.925],[8.53,9.236,1.1],[0,0,1],{pal:'Mist',fade:1.6,sea:true,lvl:1.80,sun:2,lamp:.8}),
+ sc3('Flooded city','box',T,[2.3,4.4,1.9],[1.2,2,.8],[0,0,1],{fade:1.8,lamp:2.6,sun:1.5,sea:true,lvl:1.55,pal:'Glacier'}),
+ sc3('Endless halls','menger',[7,3,0,0,0,0],[.1,-.9,.1],[.3,2,.3],[0,0,1],{fade:1.1,lamp:2.4}),
+ sc3('Mandelbulb','bulb',[8,8,0,.3,.6,-.3,0],[1,-1.35,.6],[-.1,0,.05],[0,0,1],{fade:2.4,lamp:2,sun:1.6,vary:.8,pal:'Copper'}),
+ sc3('Night garden','temple',[8,1.1,.95,1.1,1,.15,.2,-.1,.3],[1.3,.7,.9],[3,2,.6],[0,0,1],{lamp:4,fade:2.6,vary:.6,exp:2}),
+ sc3('Giant shells','box',[12,2.39,.25,1,0],[-1.169,-1.123,-2.794],[6.16,-1.005,-2.0],[-.62,-.178,.764],{lamp:3.5,fade:2,pal:'Moss',vary:.6}),
+ sc2('Whole Mandelbrot',0,'-0.6','0',1.3,{pal:'Tide',cyc:1.6}),
+ sc2('Seahorse valley',0,'-0.743643887037151','0.131825904205330',.0008,{pal:'Tide',cyc:2,it:700}),
+ sc2('A billion times in',0,'-1.768778833','-0.001738996',1e-9,{pal:'Dusk',cyc:2}),
+ sc2('Dragon Julia',1,'0','0',1.25,{pal:'Tide'},{J:[-.79,.15]}),
+ sc2('Burning Ship',2,'-1.755','-0.03',.05,{pal:'Dusk'}),
+ sc2('Mandelbox slice',3,'0','0',3,{pal:'Tide'},{B:[2.6,1.2,.3]}),
+ scw('Mandelbrot island',0,'-0.6','0',1.4,{pal:'Satellite',fade:9,hill:.045,rug:.35,thick:.004,sy:-116,sh:49,exp:.8},[-.47,1.2,.53],[-.02,0,0]),
+ scw('Green mountains',0,'-0.6','0',1.4,{fade:6},[-.25,1.05,1.05],[-.08,0,.12]),
+ scw('Along the coast',0,'-0.6','0',1.4,{fade:1.6},[.35,.1,.8],[0,.02,0]),
+ scw('Mandelbrot lagoon',0,'-0.6','0',1.4,{fade:3,flip:true},[-.2,.6,1.0],[-.1,0,0]),
+ scw('Julia archipelago',1,'0','0',1.5,{pal:'Dusk',fade:3},[.5,.4,.85],[-.05,0,0],{J:[-.79,.15]}),
+ scw('Seahorse coast',0,'-0.745','0.115',.03,{pal:'Bleak',fade:2,sh:35},[.6,.3,.9],[0,0,0]),
+ scw('Burning Ship island',2,'-1.755','-0.03',.05,{fade:3},[.4,.4,.9],[0,0,0]),
+ scw('Rolling hills',0,'-0.6','0',1.4,{fade:6,hill:.05,soft:.85},[-.25,1.05,1.05],[-.08,0,.12])
+];
+
+/* ---------- interface ---------- */
+const undo=[];let store={};try{store=JSON.parse(localStorage.getItem('fractal-explorer')||'{}')}catch{}
+const mark=()=>{undo.push(JSON.stringify(S));if(undo.length>60)undo.shift()};
+let kt;const keep=()=>{clearTimeout(kt);kt=setTimeout(()=>{store.last=S;if(S.mode==='w'&&!later){const k=isle(S);store.land=[[k,landOf(S.W)],...(Array.isArray(store.land)?store.land:[]).filter(a=>a[0]!==k)].slice(0,30)}try{localStorage.setItem('fractal-explorer',JSON.stringify(store))}catch{}},400)};
+const isO=o=>o&&typeof o==='object'&&!Array.isArray(o);
+// Accept only values with the shape and type that the defaults have, so a damaged code cannot break the page.
+function fit(d,s){if(Array.isArray(d))return Array.isArray(s)&&s.length===d.length&&s.every(v=>Number.isFinite(v))?[...s]:copy(d);if(isO(d)){const o={};for(const k in d)o[k]=fit(d[k],s?.[k]);return o}return typeof s===typeof d&&(typeof d!=='number'||Number.isFinite(s))?s:d}
+const DEF=copy(S);
+const DN=/^-?\d{1,4}(\.\d{0,340})?$/;
+function clean(s){const o=fit(DEF,s);{const c=s?.cam||{},E=Array.isArray(c.E)?c.E:Array.isArray(c.e)&&c.e.every(Number.isFinite)?c.e.map(v=>dec(small(v))):DEF.cam.E;o.cam.E=E.length===3&&E.every(v=>DN.test(v))?[...E]:[...DEF.cam.E];o.cam.s=o.cam.s>0?clamp(o.cam.s,LIM[o.f3]||1e-290,1):1}if(!F3[o.f3])o.f3='box';if(!'32w'.includes(o.mode)||o.mode.length!==1)o.mode='3';if(!PAL3[o.L.pal])o.L.pal='Bone';if(!PAL2[o.D.pal])o.D.pal='Bone';if(!PALW[o.W.pal])o.W.pal='Tropic';o.f2=clamp(Math.round(o.f2),0,3);for(const w of['v','root'])for(const k of'xy')if(!/^[+-]?\d{1,3}(\.\d{0,340})?(e[+-]?\d{1,2})?$/i.test(o[w][k]))o[w][k]='0';for(const f in F3){o.P[f][0]=clamp(Math.round(o.P[f][0]),F3[f].it[0],F3[f].it[1]);F3[f].p.forEach((q,i)=>o.P[f][i+1]=clamp(o.P[f][i+1],q[1],q[2]))}o.D.it=clamp(o.D.it,50,1500);o.v.s=clamp(o.v.s,MIN2[o.f2],3);o.root.s=clamp(o.root.s,MIN2[o.f2],3);const q=s?.path;o.path=Array.isArray(q)&&q.length<485&&q.every(a=>Array.isArray(a)&&a.length===2&&a.every(v=>Number.isFinite(v)&&Math.abs(v)<=1))?q.map(a=>[...a]):[];if(Math.abs(Math.log(o.v.s/o.root.s*4**o.path.length))>.01){o.root={...o.v};o.path=[]}o.rel=s?.rel===1||!o.path.length?1:0;o.foot=o.foot&&o.mode==='w'&&o.path.length>3?1:0;return o}
+const apply=s=>{S=clean(s);vel=[0,0,0];push=slip=0;probe.fill(.05);alt=S.mode==='w'?clamp(S.wc.e[1],.05,2):.2;fresh=S.mode==='w'&&!S.foot?2:0;if(S.foot){alt=.5;phs=1}ground=null;land=false;seen=pend=later=null;picking=false;hint='';footSp=[0,0];blend=1;next=null;goal=null;ui();touch();keep()};
+/* The whole island, seen from high enough to fit the shape of the screen. An island made from a very deep spot goes back to the whole fractal. */
+function home(){const R=stage.clientWidth/Math.max(1,stage.clientHeight)||1,d=1.6/Math.min(R,1.2);
+ if(S.root.s<.01)S.root={x:['-0.6','0','-0.4','0'][S.f2],y:['0','0','-0.5','0'][S.f2],s:[1.3,1.25,1.5,3][S.f2]};
+ const e=[0,.84*d,.54*d],c=from(e,[0,0,.04],WU);apply({...copy(S),v:{...S.root},path:[],foot:0,wc:{e,y:c.y,p:c.p}})}
+const lab=(id,t,d)=>{const b=$(id);b.querySelector('span').textContent=t;if(d)b.querySelector('path').setAttribute('d',d)};
+const PLANE='M3 11l18-8-7 18-3-7z',MAN=$('walk').querySelector('path').getAttribute('d'),CROSS='M6 6l12 12M18 6L6 18',DIALS=$('bare').querySelector('path').getAttribute('d');
+const el=(t,o={},...c)=>{const e=Object.assign(document.createElement(t),o);e.append(...c);return e};
+let sid=0;const fmt=v=>Math.abs(v)>=100?v.toFixed(0):Math.abs(v)>=10?v.toFixed(1):v.toFixed(Math.abs(v)<.02&&v?4:2);
+function slider(box,name,lo,hi,get,put,o={}){const log=o.log,id='s-'+(++sid)+'-'+name.toLowerCase().replace(/\W+/g,'-'),to=v=>log?Math.log(v/lo)/Math.log(hi/lo)*1000:(v-lo)/(hi-lo)*1000,fr=x=>log?lo*(hi/lo)**(x/1000):lo+(hi-lo)*x/1000;
+ const out=el('output',{textContent:o.int?get():fmt(get())}),i=el('input',{type:'range',id,min:0,max:1000,step:o.int?1000/(hi-lo):1,value:to(get())});i.setAttribute('autocomplete','off');let f=true;
+ i.oninput=()=>{if(f){mark();f=false}let v=fr(+i.value);if(o.int)v=Math.round(v);put(v);out.textContent=o.int?v:fmt(v);touch();keep()};i.onchange=()=>f=true;box.append(el('label',{className:'r'},name,out,i))}
+function select(box,name,opts,cur,put){const s=el('select',{id:'c-'+name.toLowerCase().replace(/\W+/g,'-')},...opts.map(([v,t])=>el('option',{value:v,textContent:t,selected:String(v)===String(cur)})));s.onchange=()=>{mark();put(s.value);ui();touch();keep()};box.append(el('label',{className:'s'},name,s))}
+function ui(){for(const[k,i]of[['3','t3'],['2','t2'],['w','tw']])$(i).setAttribute('aria-selected',S.mode===k);document.body.classList.toggle('fly',S.mode!=='2');document.body.classList.toggle('isl',S.mode==='w');document.body.classList.toggle('deep3',S.mode==='3');document.body.classList.toggle('aim',picking);lab('walk',picking?'Cancel':S.foot?'Fly':'Walk',picking?CROSS:S.foot?PLANE:MAN);lab('cruise',S.foot?'Auto':'Dive');$('cruise').setAttribute('aria-label',S.foot?'Keep walking by itself':'Dive');lab('home',S.mode==='w'?'Full island':'Full view');
+ $('scenes').replaceChildren(...SC.filter(s=>s.mode===S.mode).map(s=>el('button',{textContent:s.name,onclick(){mark();apply({...copy(S),...copy(s.set(copy(S)))})}})));
+ const a=$('shape'),b=$('look'),c0=$('quick');a.replaceChildren();b.replaceChildren();c0.replaceChildren();$('hs').textContent=S.mode==='w'?'Land':'Shape';$('hl').textContent=S.mode==='2'?'Color':'Light and color';if(S.mode!=='2')slider(c0,S.mode==='w'?'Speed':'Flying speed',.1,6,()=>S.spd,v=>S.spd=v,{log:1});if(coarse&&S.mode!=='2')slider(c0,'Look sensitivity',.3,3,()=>store.look||1,v=>store.look=v,{log:1});
+ if(S.mode==='3'){const F=F3[S.f3],P=S.P[S.f3],L=S.L;
+  select(b,'Colors',Object.keys(PAL3).map(k=>[k,k]),L.pal,v=>L.pal=v);slider(b,'Brightness',.3,4,()=>L.exp,v=>L.exp=v,{log:1});slider(b,'Fade distance',.02,20,()=>L.fade,v=>L.fade=v,{log:1});slider(b,'Lamp you carry',0,4,()=>L.lamp,v=>L.lamp=v);slider(b,'Sunlight',0,4,()=>L.sun,v=>L.sun=v);slider(b,'Sun direction',-180,180,()=>L.sy,v=>L.sy=v);slider(b,'Sun height',-85,85,()=>L.sh,v=>L.sh=v);slider(b,'Shadow in the cracks',0,2,()=>L.con,v=>L.con=v);slider(b,'Stone texture',0,1.5,()=>L.rough,v=>L.rough=v);
+  slider(b,'Color variation',0,1,()=>L.vary,v=>L.vary=v);
+  const c=el('input',{type:'checkbox',id:'sea',checked:L.sea});c.onchange=()=>{mark();L.sea=c.checked;if(L.sea)L.lvl=dot(S.cam.E.map(Number),S.cam.u)-S.cam.s*Math.min(probe[0]*.8,F.unit*.15);ui();touch();keep()};b.append(el('label',{className:'c'},c,'Flood the empty space with ocean'));
+  if(L.sea){const m=L.lvl,q=F.unit*.6*S.cam.s;slider(b,'Water level',m-q,m+q,()=>L.lvl,v=>L.lvl=v)}
+  select(a,'Fractal',Object.entries(F3).map(([k,v])=>[k,v.name]),S.f3,v=>{const s=SC.find(q=>q.f===v);if(s)Object.assign(S,clean({...copy(S),...s.set(copy(S))}));S.f3=v;probe.fill(.05)});
+  slider(a,'Detail',F.it[0],F.it[1],()=>P[0],v=>P[0]=v,{int:1});F.p.forEach((q,i)=>slider(a,q[0],q[1],q[2],()=>P[i+1],v=>P[i+1]=v))}
+ else{const src=()=>{select(a,'Fractal',F2N.map((t,i)=>[i,t]),S.f2,v=>{S.f2=+v;S.v={x:['-0.6','0','-0.4','0'][v],y:['0','0','-0.5','0'][v],s:[1.3,1.25,1.5,3][v]};S.foot=0;S.path=[];S.root={...S.v};if(S.mode==='w')S.wc=copy(DEF.wc);blend=1;next=null});
+   if(S.f2===1){slider(a,'Julia x',-1.5,1,()=>S.J[0],v=>S.J[0]=v);slider(a,'Julia y',-1.2,1.2,()=>S.J[1],v=>S.J[1]=v)}
+   if(S.f2===3){slider(a,'Scale',1.5,3,()=>S.B[0],v=>S.B[0]=v);slider(a,'Slice height',0,3,()=>S.B[1],v=>S.B[1]=v);slider(a,'Hollowness',.05,1,()=>S.B[2],v=>S.B[2]=v)}};
+  
+  if(S.mode==='2'){src();c0.append(el('div',{className:'acts'},el('button',{textContent:'Turn this view into islands',onclick(){mark();S.mode='w';S.wc=copy(DEF.wc);S.foot=0;S.path=[];S.root={...S.v};blend=1;next=null;probe.fill(.2);ui();touch();keep()}})));
+   const D=S.D;select(b,'Colors',Object.keys(PAL2).map(k=>[k,k]),D.pal,v=>D.pal=v);slider(b,'Color bands',.2,5,()=>D.cyc,v=>D.cyc=v,{log:1});slider(b,'Color shift',0,1,()=>D.shift,v=>D.shift=v);slider(b,'Edge shading',0,1,()=>D.lines,v=>D.lines=v);slider(b,'Detail',50,1500,()=>D.it,v=>D.it=v,{log:1,int:0})}
+  else{const Q=S.W;src();slider(c0,'Land height',.005,.4,()=>Q.hill,v=>Q.hill=v,{log:1});slider(c0,'Smoothness',0,1,()=>Q.soft,v=>Q.soft=v);slider(a,'Ruggedness',0,1,()=>Q.rug,v=>Q.rug=v);slider(a,'Sea level',-.03,.12,()=>Q.sea,v=>Q.sea=v);slider(a,'Width of thin strands',.001,.03,()=>Q.thick,v=>Q.thick=v);
+   const c=el('input',{type:'checkbox',id:'flip',checked:Q.flip});c.onchange=()=>{mark();Q.flip=c.checked;touch();keep()};a.append(el('label',{className:'c'},c,'Swap land and water'));
+   a.append(el('div',{className:'acts'},el('button',{textContent:'Pick another area on the 2D map',onclick(){mark();S.mode='2';ui();touch();keep()}})));
+   select(b,'Colors',Object.keys(PALW).map(k=>[k,k]),Q.pal,v=>Q.pal=v);slider(b,'Brightness',.3,3,()=>Q.exp,v=>Q.exp=v,{log:1});slider(b,'Fade distance',.2,12,()=>Q.fade,v=>Q.fade=v,{log:1});slider(b,'Sun direction',-180,180,()=>Q.sy,v=>Q.sy=v);slider(b,'Sun height',2,85,()=>Q.sh,v=>Q.sh=v);slider(b,'Clouds',0,1,()=>Q.cloud,v=>Q.cloud=v);}}
+ saved()}
+/* Saved places live with the page (one private document each), and also in this browser as a fallback. */
+let col=null;const sent=new Set(),uid=()=>'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+store.saved=(Array.isArray(store.saved)?store.saved:[]).filter(p=>isO(p)&&isO(p.S));store.saved.forEach((p,i)=>{p.id??=uid();p.at??=Date.now()-i});
+const store1=p=>col?.doc(p.id).set({name:p.name,at:p.at,scene:JSON.stringify(p.S)}).then(()=>{p.synced=true;keep()},()=>{});
+// A saved place opens on the land as you have shaped it since: same spot, same height above the ground.
+const isle=s=>JSON.stringify([s.f2,s.root,s.f2===1?s.J:s.f2===3?s.B:0,s.W.flip]);
+function openPlace(q){mark();if(cruise)$('cruise').click();const s=clean(q),L=s.mode==='w'&&(isle(s)===isle(S)?landOf(S.W):store.land?.find(a=>a[0]===isle(s))?.[1]),up=q.up;
+ if(!L||JSON.stringify(L)===JSON.stringify(landOf(s.W))){apply(s);return}
+ if(s.foot||Number.isFinite(up)){Object.assign(s.W,L);apply(s);if(!s.foot)pend=Math.max(up,.004)}else{apply(s);later=L}}
+function saved(){const l=store.saved;$('saved').replaceChildren(...l.map(p=>el('div',{},el('button',{textContent:p.name,onclick(){openPlace(p.S)}}),el('button',{textContent:'Remove',onclick(){l.splice(l.indexOf(p),1);col?.doc(p.id).delete().catch(()=>{});keep();saved()}}))),
+ el('p',{textContent:(l.length?'':'Nothing saved yet. Press Save on the picture to keep a spot. ')+(col?'Places are saved privately with this page, on every device where you are signed in.':'Places are kept in this browser only.')}))}
+async function connect(){const[db,user]=await Promise.all([claude.use('db'),claude.use('user')]),id=await user?.id();if(!db||!id)return;const c=db.collection('data/users/'+id);
+ c.onSnapshot(q=>{const here=new Map(store.saved.map(p=>[p.id,p])),got=[];for(const d of q.docs){try{const o=d.data();got.push(here.get(d.id)||{id:d.id,name:String(o.name),at:+o.at||0,S:JSON.parse(o.scene),synced:true})}catch{}}
+  col=c;const ids=new Set(q.docs.map(d=>d.id)),sure=!q.metadata.fromCache;for(const p of store.saved)if(!ids.has(p.id)&&!(sure&&p.synced)){got.push(p);if(sure&&!sent.has(p.id)){sent.add(p.id);store1(p)}}
+  store.saved=got.sort((a,b)=>b.at-a.at);keep();saved()},()=>{col=null;saved()})}
+if(window.claude?.use)connect().catch(()=>{});
+const go=m=>{mark();if(m==='w'&&S.mode==='2'){S.foot=0;S.path=[];S.root={...S.v};S.wc=copy(DEF.wc)}S.mode=m;S.foot=0;picking=false;hint='';probe.fill(.1);fresh=m==='w'?2:0;ui();touch();keep()};$('t3').onclick=()=>go('3');$('t2').onclick=()=>go('2');$('tw').onclick=()=>go('w');
+const bare=()=>{const b=document.body.classList.toggle('bare');lab('bare',b?'Menu':'Close',b?DIALS:CROSS);$('bare').setAttribute('aria-pressed',!b)};$('bare').onclick=bare;
+$('cruise').onclick=()=>{cruise=!cruise;goal=null;zr=0;lost=false;if(cruise)mark();$('cruise').setAttribute('aria-pressed',cruise)};
+$('walk').onclick=()=>S.foot?takeOff():pick(!picking);
+$('home').onclick=()=>{mark();if(S.mode==='2'){if(cruise)$('cruise').click();S.v={x:['-0.6','0','-0.4','0'][S.f2],y:['0','0','-0.5','0'][S.f2],s:[1.3,1.25,1.5,3][S.f2]};touch();keep();return}if(cruise)$('cruise').click();home()};
+$('undo').onclick=()=>{const s=undo.pop();if(s)apply(JSON.parse(s))};
+$('mutate').onclick=()=>{mark();const r=(v,lo,hi,k)=>clamp(v+(Math.random()-.5)*(hi-lo)*k,lo,hi);
+ if(S.mode==='3'){const P=S.P[S.f3];F3[S.f3].p.forEach((q,i)=>P[i+1]=r(P[i+1],q[1],q[2],.12))}
+ else{const f=S.f2;if(f===1){const t=Math.random()*6.283,k=1.03+Math.random()*.05;S.J=[k*(Math.cos(t)/2-Math.cos(2*t)/4),k*(Math.sin(t)/2-Math.sin(2*t)/4)]}else if(f===3)S.B=[r(S.B[0],1.5,3,.4),r(S.B[1],0,3,.7),r(S.B[2],.05,1,.4)];
+  else if(f===0){const t=.25+Math.random()*5.8,s=10**(-.8-Math.random()*1.8),x=Math.cos(t)/2-Math.cos(2*t)/4,y=Math.sin(t)/2-Math.sin(2*t)/4;S.v={x:x.toFixed(9),y:y.toFixed(9),s}}else S.v={x:(-1.75+Math.random()*.06).toFixed(9),y:(-.03-Math.random()*.02).toFixed(9),s:.02+Math.random()*.06}}
+ S.foot=0;S.path=[];S.root={...S.v};blend=1;next=null;ui();touch();keep()};
+const depth=()=>S.mode==='3'?1/S.cam.s:1.3/S.v.s,big10=v=>v<1e6?Math.round(v).toLocaleString():'10^'+Math.round(Math.log10(v));
+function savePlace(b){const z=depth(),p={id:uid(),at:Date.now(),name:(S.mode==='3'?F3[S.f3].name:F2N[S.f2]+(S.mode==='w'?' islands':''))+(z>=2?', '+big10(z)+'× zoom':'')+', '+new Date().toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}),S:copy(S)};if(S.mode==='w'&&!S.foot){const f=floorY();if(f!==null)p.S.up=S.wc.e[1]-f}
+ store.saved.unshift(p);if(col){sent.add(p.id);store1(p)}keep();saved();lab(b.id,'Saved');setTimeout(()=>lab(b.id,'Save'),1500)}
+$('keepit').onclick=()=>savePlace($('keepit'));
+const flash=t=>{const o=$('copy').textContent;$('copy').textContent=t;setTimeout(()=>$('copy').textContent='Copy scene code',1600)};
+$('copy').onclick=async()=>{const t=JSON.stringify(S);$('code').value=t;try{await navigator.clipboard.writeText(t);flash('Copied')}catch{$('code').closest('details').open=true;$('code').select()}};
+$('load').onclick=()=>{try{const o=JSON.parse($('code').value);if(!isO(o))throw 0;mark();apply(o)}catch{$('code').value='';$('code').placeholder='That code could not be read. Paste the whole code and try again.'}};
+if(innerWidth<=760)bare();else lab('bare','Close',CROSS);
+let dl=null;const inViewer=!!window.claude?.use;if(inViewer){$('image').hidden=true;claude.use('downloads').then(d=>{dl=d;$('image').hidden=!d}).catch(()=>{})}
+$('image').onclick=()=>{show(n?acc:quick);cv.toBlob(async b=>{if(!b)return;const name='fractal.png';if(dl){try{await dl.save({filename:name,data:b})}catch{}}else{const a=el('a',{href:URL.createObjectURL(b),download:name});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}},'image/png')};
+/* ---------- start ---------- */
+const fx=window.fx={orb:orbit3,hold:false,move,fly:v=>{stick=[0,0];cruise=!!(v[0]||v[1])},rend:n=>MAXN=n,get S(){return S},apply,SC,step,home,stand,high,get ground(){return ground},get n(){return n},probe:()=>probe,size,touch,progs};
+function start(d){if(d?.S)S=clean(d.S);else if(store.last)S=clean(store.last);else S=clean({...copy(S),...SC[0].set(copy(S))});
+ if(!gl){say('This browser has WebGL 2 turned off, so the fractals cannot draw. Try a current Chrome, Safari or Firefox.');ui();return}
+ gl.getExtension('EXT_color_buffer_float');gl.getExtension('EXT_color_buffer_half_float');par=gl.getExtension('KHR_parallel_shader_compile');vao=gl.createVertexArray();gl.bindVertexArray(vao);
+ cv.addEventListener('webglcontextlost',e=>{e.preventDefault();fx.hold=true;say('The graphics chip restarted. Reload the page to continue.')});
+ ui();new ResizeObserver(()=>touch()).observe(stage);if(S.mode!=='2')home();if(coarse&&store.tip!==3&&S.mode!=='2')hint=TIP;requestAnimationFrame(frame)}
+const hot=window.claude?.hot;hot?.snapshot?.(()=>({S}));hot?.ready?hot.ready(start):start(hot?.data);
+}
+</script>
+</body></html>
