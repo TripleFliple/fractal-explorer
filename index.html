@@ -328,14 +328,16 @@ const LAND=VP+`
 vec4 look(sampler2D m,vec2 u,float l){if(exact&&l<.5)return fetch(m,u);vec4 v=textureLod(m,u,l);return vec4(v.xy+v.zw,0,1);}
 uniform vec3 uE,uF,uR,uU,uSun,cSand,cLow,cHigh,cRock,cSnow,cDeep,cShal,cSky,cFog,cSun;uniform sampler2D tH;uniform float uFade,uSea,uProbe,uHill,uN,uCloud,uSat,uSig,uPhi,uTop;uniform vec2 uK;
 float px,Q;
+// uNest3.z: 0 no wider maps, 1 the third is the whole island, 2 the fourth is, 3 neither, so past the last one the land just carries on
+vec4 TX(sampler2D m,vec2 p){return look(m,clamp(p,-1.,1.)*.5+.5,0.);}
 vec4 TB(sampler2D m,vec2 p){vec2 q=clamp(p,-1.,1.);vec4 v=look(m,q*.5+.5,0.);float o=length(p-q);if(o>0.)v.xy=vec2(min(v.x,-.02)-o*.1,min(v.y,0.)-o);return v;}
 uniform sampler2D tG,tG2,tG3,tG4;uniform vec4 uNest;uniform vec3 uNest2,uNest3,uPick;uniform vec2 uNest4;uniform vec4 uLift;uniform float uBase;uniform float uFoot;// xy: where this map sits in the four times wider one, z: is there one, w: fade-in
 float rim(vec2 p){return smoothstep(.98,.7,max(abs(p.x),abs(p.y)));}
 float inside(vec2 p){return uNest.w*rim(p);}
-// On foot you can see much farther than you are tall, so two still wider maps carry the land out to the horizon.
-vec4 G2(vec2 q){if(uNest3.z<.5)return TB(tG2,q);float j=rim(q);vec4 a=vec4(0);if(j<1.){vec2 r=q*.25+uNest3.xy;float i=rim(r);a=i<1.?TB(tG4,r*.25+uNest4)*4.-vec4(uLift.w,0,0,0):vec4(0);if(i>0.)a=mix(a,look(tG3,r*.5+.5,0.),i);a=a*4.-vec4(uLift.z,0,0,0);}
+// You can see much farther than the maps around you reach, so two still wider ones carry the land out to the horizon.
+vec4 G2(vec2 q){if(uNest3.z<.5)return TB(tG2,q);float j=rim(q);vec4 a=vec4(0);if(j<1.){vec2 r=q*.25+uNest3.xy;float i=uNest3.z<1.5?0.:rim(r);if(uNest3.z<1.5)a=TB(tG3,r);else if(i<1.){vec2 o=r*.25+uNest4;a=(uNest3.z>2.5?TX(tG4,o):TB(tG4,o))*4.-vec4(uLift.w,0,0,0);}if(i>0.)a=mix(a,look(tG3,r*.5+.5,0.),i);a=a*4.-vec4(uLift.z,0,0,0);}
  return j>0.?mix(a,look(tG2,q*.5+.5,0.),j):a;}
-float texel(vec2 p){float m=max(abs(p.x),abs(p.y));return m<.9?2./uN:m<3.6?8./uN:m<14.?.0625:m<58.?.25:1.;}
+float texel(vec2 p){if(rim(p)>.9)return 2./uN;vec2 q=p*.25+uNest.xy;if(uNest2.z<.5||rim(q)>.9)return 8./uN;q=q*.25+uNest2.xy;if(uNest3.z<.5||rim(q)>.9)return .0625;q=q*.25+uNest3.xy;return uNest3.z<1.5||rim(q)>.9?.25:1.;}
 vec4 T(vec2 p){if(uNest.z<.5)return TB(tH,p);float k=inside(p);if(k>=1.)return look(tH,p*.5+.5,0.);
  vec2 q=p*.25+uNest.xy;vec4 a;if(uNest2.z<.5)a=TB(tG,q);else{float j=rim(q);a=j<1.?G2(q*.25+uNest2.xy)*4.-vec4(uLift.y,0,0,0):vec4(0);if(j>0.)a=mix(a,look(tG,q*.5+.5,0.),j);}
  a.xy=a.xy*4.-vec2(uLift.x,0);return k>0.?mix(a,look(tH,p*.5+.5,0.),k):a;}
@@ -392,7 +394,7 @@ void main(){px=2./(1.5*uRes.y);Q=exp2(2.*uPhi-1.);
   w=mix(w,rc,fr*.9);w+=cSun*pow(max(dot(r,uSun),0.),220.)*1.6*fl+uSat*cSun*(2.6*pow(max(dot(r,uSun),0.),110.)+.05*pow(max(dot(r,uSun),0.),14.));
   float fo=smoothstep(.0045,.0,dep-.0025*tn(P,208.,3.))*(.5+.5*tn(P,416.,1.));w=mix(w,lit*.85,fo*mix(.75,.3,uSat));
   c=mix(cFog,w,exp(-pow(tw/uFade,1.4)));
- }else if(t>0.)c=mix(cFog,ground(uE+rd*t,rd,t),exp(-pow(t/uFade,1.4)));else c=sky(rd);
+ }else if(t>0.){float k=exp(-pow(t/uFade,1.4));c=ground(uE+rd*t,rd,t);c=mix(k<.98&&rd.y>0.?sky(rd):cFog,c,k);}else c=sky(rd);
  if(any(isnan(c)))c=cFog;O=vec4(c,1);}`;
 const POST=`uniform sampler2D tX;uniform float uExp,uVig;void main(){vec2 u=gl_FragCoord.xy/uRes;vec3 c=max(texture(tX,u).rgb,0.)*uExp;
  if(uVig>0.){c=(c*(2.51*c+.03))/(c*(2.43*c+.59)+.14);vec2 v=u-.5;c*=1.-uVig*dot(v,v)*1.3;}c=pow(clamp(c,0.,1.),vec3(1./2.));O=vec4(c+(h1(gl_FragCoord.xy)-.5)/160.,1);}`;
@@ -427,7 +429,7 @@ const PALW={Satellite:{sand:'#cdb89a',low:'#50633f',high:'#2f4029',rock:'#57493a
 const defP=f=>Object.fromEntries(Object.entries(F3).map(([k,v])=>[k,[v.it[2],...v.p.map(q=>q[3])]]));
 let S={mode:'3',f3:'box',P:defP(),cam:{E:['0','0','4'],s:1,y:0,p:0,u:[0,0,1]},L:{pal:'Bone',fade:1.5,lamp:1.1,sun:.8,sy:40,sh:50,rough:.6,vary:.35,con:.6,exp:1.3,sea:false,lvl:0},
  f2:0,v:{x:'-0.6',y:'0',s:1.3},J:[-.79,.15],B:[2,.2,.25],D:{pal:'Bone',cyc:1,shift:0,lines:.7,it:400},
- W:{pal:'Tropic',hill:.16,rug:.7,soft:0,sea:0,thick:.003,fade:1.7,sy:55,sh:28,cloud:.5,exp:.95,flip:false},foot:0,rel:1,path:[],root:{x:'-0.6',y:'0',s:1.3},wc:{e:[0,.55,1.3],y:-Math.PI/2,p:-.4},spd:1};
+ W:{pal:'Tropic',hill:.04,rug:.7,soft:0,sea:0,thick:.003,fade:1.7,sy:55,sh:28,cloud:.5,exp:.95,flip:false},foot:0,rel:1,path:[],root:{x:'-0.6',y:'0',s:1.3},wc:{e:[0,.55,1.3],y:-Math.PI/2,p:-.4},spd:1};
 const from=(e,t,u=[0,0,1])=>{u=nrm(u);const d=nrm(add(t,e,-1)),[a,b]=base(u);return{e,E:e.map(v=>dec(small(v))),s:1,y:Math.atan2(dot(d,b),dot(d,a)),p:Math.asin(clamp(dot(d,u),-1,1)),u}};
 const base=u=>{const a=nrm(cross(Math.abs(u[2])<.9?[0,0,1]:[1,0,0],u));return[a,cross(u,a)]};
 const axes=(c,u)=>{const[a,b]=base(u),cp=Math.cos(c.p),f=nrm(add(add(add([0,0,0],a,cp*Math.cos(c.y)),b,cp*Math.sin(c.y)),u,Math.sin(c.p))),r=nrm(cross(f,u));return{f,r,u:cross(r,f)}};
@@ -539,12 +541,12 @@ const mainProg=()=>S.mode==='3'?prog(key3(),src3()):S.mode==='2'?prog('2',HEAD+M
 const nestW=()=>Math.min(blend,clamp((2.1-alt)/.9,0,1));
 function landU(){const W=S.W,P=S.path,n=P.length,f=phi(),lim=8*Math.max(alt,.02),z=clamp((f-.2)/.8,0,1),k=4**n,x=rel(n),K=a=>fmod(a<<BigInt(2*n),128);
  return{uFade:n?Math.min(W.fade*k,lim):Math.max(2.4*alt,Math.min(W.fade,W.fade*(1-z)+Math.min(W.fade,lim)*z)),uSea:seaAt(),uBase:Number(baseOf(n).B)/k-(Math.abs(W.sea)<.0015?0:W.sea),uLift:[0,1,2,3].map(i=>n>i?baseOf(n-i).l:0),uSig:n>60?0:1/k,uPhi:f,uK:x.map(K),uKy:Number(baseOf(n).B%128n),uTop:Math.min(W.hill*1.12*k-Number(baseOf(n).B),n?Math.max(W.hill*229,S.wc.e[1]+W.hill*115):W.hill*8.8)+.01,
-  uNest:[...(n?P[n-1]:[0,0]),n?1:0,nestW()],uNest2:[...(n>1?P[n-2]:[0,0]),n>1?1:0],uNest3:[...(n>3?P[n-3]:[0,0]),S.foot&&n>3?1:0],uNest4:n>3?P[n-4]:[0,0],...(S.foot?{uFade:15}:{})}}
+  uNest:[...(n?P[n-1]:[0,0]),n?1:0,nestW()],uNest2:[...(n>1?P[n-2]:[0,0]),n>1?1:0],uNest3:[...(n>2?P[n-3]:[0,0]),clamp(n-2,0,3)],uNest4:n>3?P[n-4]:[0,0],...(S.foot?{uFade:15}:{})}}
 function uniforms(p){
  if(S.mode==='2'){u2(p);const c=PAL2[S.D.pal].map(h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255));set(p,{uProbe:0,c0:c[0],c1:c[1],c2:c[2],c3:c[3],uCyc:S.D.cyc,uShift:S.D.shift,uLines:S.D.lines});return}
  const c=cam(),a=axes(c,camU());set(p,{uE:S.mode==='3'?[0,0,0]:c.e,uF:a.f,uR:a.r,uU:a.u,uUp:camU(),uProbe:0});
  if(S.mode==='3'){const L=S.L,q=PAL3[L.pal].map(hex),P=S.P[S.f3];set(p,{cA:q[0],cB:q[1],cFog:q[2],cSun:q[3],uSun:sunDir(L.sy,L.sh,S.cam.u),uFade:L.fade,uLamp:L.lamp,uSunI:L.sun,uRough:L.rough,uVar:L.vary,uContrast:L.con,uUnit:F3[S.f3].unit,uSea:clamp(num(small(L.lvl)-S.cam.u.reduce((q,v,k)=>q+mul(big(S.cam.E[k]),small(v)),0n))/S.cam.s,-1e6,1e6),P:[...P.slice(1),0,0,0,0,0,0,0].slice(0,8)});upOrbit(p)}
- else{const W=S.W,q=PALW[W.pal],h={};for(const k in q)h['c'+k[0].toUpperCase()+k.slice(1)]=hex(q[k]);set(p,{...h,uSun:sunDir(W.sy,W.sh,WU),...landU(),uHill:W.hill,uN:MAP,uCloud:W.cloud,uSat:+(W.pal==='Satellite')});bind(p,'tH',1,cur.t);bind(p,'tG',5,wide.t);bind(p,'tG2',6,(S.foot&&shown[0]||lows[S.path.length-2]||wide).t);set(p,{uFoot:S.foot,uPick:[0,0,0]});bind(p,'tG3',8,(shown[1]||wide).t);bind(p,'tG4',9,(shown[2]||wide).t)}}
+ else{const W=S.W,q=PALW[W.pal],h={};for(const k in q)h['c'+k[0].toUpperCase()+k.slice(1)]=hex(q[k]);set(p,{...h,uSun:sunDir(W.sy,W.sh,WU),...landU(),uHill:W.hill,uN:MAP,uCloud:W.cloud,uSat:+(W.pal==='Satellite')});bind(p,'tH',1,cur.t);bind(p,'tG',5,wide.t);bind(p,'tG2',6,(shown[0]||wide).t);set(p,{uFoot:S.foot,uPick:[0,0,0]});bind(p,'tG3',8,(shown[1]||wide).t);bind(p,'tG4',9,(shown[2]||wide).t)}}
 /* ---------- island map: mask, distance to the coast, then heights ---------- */
 const MAP=coarse?1024:2048,LOW=512;let mask,seedA,seedB,cur,wide,spare,job=null,blend=1,next=null,alt=.2;const lows=[];
 /* S.root is the whole map. S.path lists, for each step down, where the next map (four times finer) sits in the one before. */
@@ -580,9 +582,9 @@ function bakeInto(t,n,P){const k=keyOf(n,P);if(t.key===k)return true;if(n&&(!low
 let none0;function seedNone(){return(none0??=target(1,1,0,1)).t}
 function mips(t){gl.activeTexture(gl.TEXTURE7);gl.bindTexture(gl.TEXTURE_2D,t.t);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.generateMipmap(gl.TEXTURE_2D)}
 // Small copies of the wider maps. Each is drawn only from the one above it, so a saved place rebuilds exactly the same land.
-function low(n,P){const k=keyOf(n,P);if(lows[n]?.key===k)return true;if(n&&!low(n-1,P))return false;if(job&&job.k!==k+LOW)job=null;if(S.foot&&shown.includes(lows[n]))lows[n]=null;lows[n]??=target(LOW,LOW,0,1);lows[n].low=1;return bakeInto(lows[n],n,P)}
-function bake(){cur??=target(MAP,MAP,0,1);wide??=target(MAP,MAP,0,1);spare??=target(MAP,MAP,0,1);const P=S.path,n=P.length;if(S.foot&&shown.key===keyOf(n,P)&&cur.key===shown.key)return true;
- if(!bakeInto(cur,n,P)||n&&!bakeInto(wide,n-1,P)||n>1&&!low(n-2,P)){next=null;return false}if(S.foot)view(P);return true}
+function low(n,P){const k=keyOf(n,P);if(lows[n]?.key===k)return true;if(n&&!low(n-1,P))return false;if(job&&job.k!==k+LOW)job=null;if(shown.includes(lows[n]))lows[n]=null;lows[n]??=target(LOW,LOW,0,1);lows[n].low=1;return bakeInto(lows[n],n,P)}
+function bake(){cur??=target(MAP,MAP,0,1);wide??=target(MAP,MAP,0,1);spare??=target(MAP,MAP,0,1);const P=S.path,n=P.length;if(shown.key===keyOf(n,P)&&cur.key===shown.key&&(!n||wide.key===keyOf(n-1,P)))return true;
+ if(!bakeInto(cur,n,P)||n&&!bakeInto(wide,n-1,P)||n>1&&!low(n-2,P)||n>2&&!low(n-3,P)||n>3&&!low(n-4,P)){next=null;return false}view(P);return true}
 /* ---------- on foot ---------- */
 // The walker is EYE tall in units of the map underfoot. shown: the wider maps in view, kept while new ones are drawn.
 const EYE=.02;let shown=[],spare2,ground=null,land=false,turn=false,footSp=[0,0],picking=false;
@@ -624,10 +626,11 @@ function walk(dt,k){const c=S.wc;if(ground?.key!==cur?.key||!ground)return;const
 // Before you reach the edge of the map underfoot, the next one is drawn around you.
 function pace_(){const c=S.wc,P=S.path,n=P.length;alt=.5;phs=1;blend=1;
  if(!next){if(Math.max(Math.abs(c.e[0]),Math.abs(c.e[2]))<=.42)return;const q=chain(P,[c.e[0],c.e[2]],n);if(q.P.every((o,i)=>o[0]===P[i][0]&&o[1]===P[i][1]))return;next={foot:1,P:q.P}}
- const Q=next.P,same=wide.key===keyOf(n-1,Q);if(!bakeInto(spare,n,Q))return;if(!same){spare2??=target(MAP,MAP,0,1);if(!bakeInto(spare2,n-1,Q))return}
+ recentre(next.P)}
+function recentre(Q){const c=S.wc,P=S.path,n=P.length,same=wide.key===keyOf(n-1,Q);if(!bakeInto(spare,n,Q))return;if(!same){spare2??=target(MAP,MAP,0,1);if(!bakeInto(spare2,n-1,Q))return}
  {let q=0n;for(let i=1;i<=n;i++)q=4n*q+BigInt(baseOf(i,P).l-baseOf(i,Q).l);c.e[1]+=Number(q)}
  for(let i=0;i<n;i++){const m=4**(n-i);c.e[0]+=(P[i][0]-Q[i][0])*m;c.e[2]+=(P[i][1]-Q[i][1])*m}
- [cur,spare]=[spare,cur];if(!same)[wide,spare2]=[spare2,wide];S.path=Q;S.v=viewAt(n);next=null;view(Q);dig();touch()}
+ [cur,spare]=[spare,cur];if(!same)[wide,spare2]=[spare2,wide];S.path=Q;S.v=viewAt(n);next=null;view(Q);if(S.foot)dig();touch()}
 // Find the land under a tap, then stand there.
 function stand(px_,py){const p=mainProg();if(!p||!cur||cur.key!==keyOf(S.path.length,S.path))return;const t1=stand.t??=target(1,1,'8'),b=new Uint8Array(4),X=px_,Y=py,near=26/stage.clientHeight;let t=0;
  // a finger is wide: if the exact spot is water, take land right beside it
@@ -643,12 +646,16 @@ function takeOff(){mark();if(hint===AHEAD)hint='';if(cruise)$('cruise').click();
 let phs=.5;const phi=()=>clamp(phs,0,1);
 function shift(k,o,l){const c=S.wc;c.e=k>1?[(c.e[0]-o[0])*4,c.e[1]*4-l,(c.e[2]-o[1])*4]:[c.e[0]/4+o[0],(c.e[1]+l)/4,c.e[2]/4+o[1]];alt*=k;phs-=Math.log(k)/Math.log(4);pk*=k;probe=probe.map(v=>v*k);vel=vel.map(v=>v*k)}
 const overLand=()=>S.wc.e[1]-probe[0]>seaAt()+Math.max(.05,2*probe[0]*(S.W.sea?1:0));
+// When you get near the edge of any of the four maps around you, draw them anew around you, so that sharp land reaches equally far on all sides.
+function offCentre(c,P,n){let x=c.e[0],y=c.e[2],off=Math.max(Math.abs(x),Math.abs(y))>.65;for(let k=n;k>1&&k>n-3;k--){x=x/4+P[k-1][0];y=y/4+P[k-1][1];if(Math.max(Math.abs(x),Math.abs(y))>.7)off=true}
+ if(!off)return false;const q=chain(P,[c.e[0],c.e[2]],n);if(Math.max(Math.abs(q.c[0]),Math.abs(q.c[1]))>.65||q.P.every((o,i)=>o[0]===P[i][0]&&o[1]===P[i][1]))return false;next={re:1,P:q.P};return true}
 function levels(dt){if(S.foot){if(ground?.key!==cur.key)dig();if(land&&ground?.key===cur.key){const c=S.wc;c.e[1]=Math.max(high(c.e[0],c.e[2]),seaAt()-EYE*.35)+EYE}pace_();return}if(fresh){touch();return}const c=S.wc,P=S.path,n=P.length,far=(x,y)=>Math.max(Math.abs(x),Math.abs(y)),r7=v=>+v.toFixed(7);const pt=clamp(Math.log(2/Math.max(alt,1e-6))/Math.log(4),0,1);if(Math.abs(pt-phs)>.01){phs+=(pt-phs)*Math.min(1,dt*4);touch()}if(blend<1){blend=Math.min(1,blend+dt*2);touch()}
  if(!next){const a=axes(c,WU).f,h=Math.hypot(a[0],a[2])||1,A=Math.min(alt*.6*h,.14),x=c.e[0]+a[0]/h*A,y=c.e[2]+a[2]/h*A;
   if(n&&alt>2.2)next={up:1,P:P.slice(0,-1)};
+  else if(n&&offCentre(c,P,n)){}
   else if(n&&far(c.e[0],c.e[2])>.65){const o=[r7(P[n-1][0]+x/4),r7(P[n-1][1]+y/4)];next=far(...o)<.86?{side:o,P:[...P.slice(0,-1),o]}:{up:1,P:P.slice(0,-1)}}
   else if(alt<.95&&(probe[5]<8&&Math.abs(S.W.sea)*4**(n+1)<1.5||overLand())&&S.v.s/4>minS()){const L=n?.86:.97,o=[r7(clamp(x,-L,L)),r7(clamp(y,-L,L))];next={down:o,P:[...P,o]}}}
- if(!next)return;const N=next,m=N.P.length;
+ if(!next)return;const N=next,m=N.P.length;if(N.re){recentre(N.P);return}
  if(N.up){if(m&&!bakeInto(spare,m-1,N.P)||m>1&&!low(m-2,N.P))return;shift(.25,P[n-1],baseOf(n).l);[cur,wide,spare]=[wide,spare,cur];blend=1}
  else{if(!bakeInto(spare,m,N.P))return;
   if(N.down){if(alt>1.3){next=null;return}if(alt>.48)return;if(far((c.e[0]-N.down[0])*4,(c.e[2]-N.down[1])*4)>.7){next=null;return}shift(4,N.down,baseOf(m,N.P).l);[cur,wide,spare]=[spare,cur,wide];blend=0}
@@ -702,7 +709,7 @@ const keys=new Set();let stick=[0,0],cruise=false,push=0,vel=[0,0,0];
 function move(dt){if(S.mode==='2'){let z=0,x=0,y=0;if(keys.has('KeyW'))y++;if(keys.has('KeyS'))y--;if(keys.has('KeyD'))x++;if(keys.has('KeyA'))x--;if(keys.has('KeyE'))z++;if(keys.has('KeyQ'))z--;if(cruise){touch();z+=zr;if(goal){const gx=num(goal.x-big(S.v.x))/S.v.s,gy=num(goal.y-big(S.v.y))/S.v.s,k=Math.min(1,dt*2.5);if(Math.hypot(gx,gy)<3)pan(gx*k,gy*k)}}if(x||y)pan(x*dt,y*dt);if(z)zoom(Math.exp(-z*dt),0,0);return}
  const c=cam();
  // The look stick keeps turning while it is held. A gentle start makes small corrections easy.
- if(turnV[0]||turnV[1]){const l=Math.hypot(...turnV),g=l**.7*(store.look||1)*dt;c.y-=turnV[0]*g*2.1;c.p=clamp(c.p+turnV[1]*g*1.5,-1.54,1.54);touch()}
+ if(turnV[0]||turnV[1]){const l=Math.hypot(...turnV),g=l**.7*(store.look||.8)*dt;c.y-=turnV[0]*g*2.1;c.p=clamp(c.p+turnV[1]*g*1.5,-1.54,1.54);touch()}
  const a=axes(c,camU()),k=q=>keys.has(q)?1:0;if(S.mode==='w'&&S.foot){walk(dt,k);return}if(S.mode==='w'){alt+=(probe[0]-alt)*Math.min(1,dt*3);if(probe[0]<.004){const f=floorY();c.e[1]+=Math.max(dt*.05,f===null?0:(f+.006-c.e[1])*Math.min(1,dt*10));touch()}}let w=[k('KeyD')-k('KeyA')+stick[0],k('KeyE')-k('KeyQ'),k('KeyW')-k('KeyS')+stick[1]];
  if(cruise&&!keys.size&&!stick[0]&&!stick[1]&&!ptr.size&&!looker){w[2]=1;touch();if(S.mode==='3')aim(c,dt);else{w[2]=.75;let gx=0,gz=0;for(let i=6;i<14;i++){const q=(i-6)*Math.PI/4;gx-=probe[i]*Math.cos(q);gz-=probe[i]*Math.sin(q)}
   if(Math.hypot(gx,gz)>1e-3*probe[0]){const wy=Math.atan2(gz,-gx);c.y+=Math.atan2(Math.sin(wy-c.y),Math.cos(wy-c.y))*Math.min(1,dt*.9)}const D=probe[5]+.8*probe[0],Y=c.e[1]-landU().uSea;c.p+=((D>12&&overLand()?-.5:clamp(clamp(.35-1.5*probe[0]/D,0,.35)-Math.atan2(Y,D),-.9,.3))-c.p)*Math.min(1,dt*2)}}
@@ -775,7 +782,7 @@ const SC=[
  sc2('Dragon Julia',1,'0','0',1.25,{pal:'Tide'},{J:[-.79,.15]}),
  sc2('Burning Ship',2,'-1.755','-0.03',.05,{pal:'Dusk'}),
  sc2('Mandelbox slice',3,'0','0',3,{pal:'Tide'},{B:[2.6,1.2,.3]}),
- scw('Mandelbrot island',0,'-0.6','0',1.4,{pal:'Satellite',fade:9,hill:.045,rug:.35,thick:.004,sy:-116,sh:49,exp:.8},[-.47,1.2,.53],[-.02,0,0]),
+ scw('Mandelbrot island',0,'-0.6','0',1.4,{pal:'Satellite',fade:9,hill:.04,rug:.35,thick:.004,sy:-116,sh:49,exp:.8},[-.47,1.2,.53],[-.02,0,0]),
  scw('Green mountains',0,'-0.6','0',1.4,{fade:6},[-.25,1.05,1.05],[-.08,0,.12]),
  scw('Along the coast',0,'-0.6','0',1.4,{fade:1.6},[.35,.1,.8],[0,.02,0]),
  scw('Mandelbrot lagoon',0,'-0.6','0',1.4,{fade:3,flip:true},[-.2,.6,1.0],[-.1,0,0]),
@@ -804,13 +811,13 @@ const lab=(id,t,d)=>{const b=$(id);b.querySelector('span').textContent=t;if(d)b.
 const PLANE='M3 11l18-8-7 18-3-7z',MAN=$('walk').querySelector('path').getAttribute('d'),CROSS='M6 6l12 12M18 6L6 18',DIALS=$('bare').querySelector('path').getAttribute('d');
 const el=(t,o={},...c)=>{const e=Object.assign(document.createElement(t),o);e.append(...c);return e};
 let sid=0;const fmt=v=>Math.abs(v)>=100?v.toFixed(0):Math.abs(v)>=10?v.toFixed(1):v.toFixed(Math.abs(v)<.02&&v?4:2);
-function slider(box,name,lo,hi,get,put,o={}){const log=o.log,id='s-'+(++sid)+'-'+name.toLowerCase().replace(/\W+/g,'-'),to=v=>log?Math.log(v/lo)/Math.log(hi/lo)*1000:(v-lo)/(hi-lo)*1000,fr=x=>log?lo*(hi/lo)**(x/1000):lo+(hi-lo)*x/1000;
- const out=el('output',{textContent:o.int?get():fmt(get())}),i=el('input',{type:'range',id,min:0,max:1000,step:o.int?1000/(hi-lo):1,value:to(get())});i.setAttribute('autocomplete','off');let f=true;
- i.oninput=()=>{if(f){mark();f=false}let v=fr(+i.value);if(o.int)v=Math.round(v);put(v);out.textContent=o.int?v:fmt(v);touch();keep()};i.onchange=()=>f=true;box.append(el('label',{className:'r'},name,out,i))}
+function slider(box,name,lo,hi,get,put,o={}){const log=o.log,st=o.step,id='s-'+(++sid)+'-'+name.toLowerCase().replace(/\W+/g,'-'),to=v=>log?Math.log(v/lo)/Math.log(hi/lo)*1000:(v-lo)/(hi-lo)*1000,fr=x=>log?lo*(hi/lo)**(x/1000):lo+(hi-lo)*x/1000;
+ const out=el('output',{textContent:o.int?get():fmt(get())}),i=el('input',{type:'range',id,min:st?lo:0,max:st?hi:1000,step:st||(o.int?1000/(hi-lo):1),value:st?get():to(get())});i.setAttribute('autocomplete','off');let f=true;
+ i.oninput=()=>{if(f){mark();f=false}let v=st?+(+i.value).toFixed(4):fr(+i.value);if(o.int)v=Math.round(v);put(v);out.textContent=o.int?v:fmt(v);touch();keep()};i.onchange=()=>f=true;box.append(el('label',{className:'r'},name,out,i))}
 function select(box,name,opts,cur,put){const s=el('select',{id:'c-'+name.toLowerCase().replace(/\W+/g,'-')},...opts.map(([v,t])=>el('option',{value:v,textContent:t,selected:String(v)===String(cur)})));s.onchange=()=>{mark();put(s.value);ui();touch();keep()};box.append(el('label',{className:'s'},name,s))}
 function ui(){for(const[k,i]of[['3','t3'],['2','t2'],['w','tw']])$(i).setAttribute('aria-selected',S.mode===k);document.body.classList.toggle('fly',S.mode!=='2');document.body.classList.toggle('isl',S.mode==='w');document.body.classList.toggle('deep3',S.mode==='3');document.body.classList.toggle('aim',picking);lab('walk',picking?'Cancel':S.foot?'Fly':'Walk',picking?CROSS:S.foot?PLANE:MAN);lab('cruise',S.foot?'Auto':'Dive');$('cruise').setAttribute('aria-label',S.foot?'Keep walking by itself':'Dive');lab('home',S.mode==='w'?'Full island':'Full view');
  $('scenes').replaceChildren(...SC.filter(s=>s.mode===S.mode).map(s=>el('button',{textContent:s.name,onclick(){mark();apply({...copy(S),...copy(s.set(copy(S)))})}})));
- const a=$('shape'),b=$('look'),c0=$('quick');a.replaceChildren();b.replaceChildren();c0.replaceChildren();$('hs').textContent=S.mode==='w'?'Land':'Shape';$('hl').textContent=S.mode==='2'?'Color':'Light and color';if(S.mode!=='2')slider(c0,S.mode==='w'?'Speed':'Flying speed',.1,6,()=>S.spd,v=>S.spd=v,{log:1});if(coarse&&S.mode!=='2')slider(c0,'Look sensitivity',.3,3,()=>store.look||1,v=>store.look=v,{log:1});
+ const a=$('shape'),b=$('look'),c0=$('quick');a.replaceChildren();b.replaceChildren();c0.replaceChildren();$('hs').textContent=S.mode==='w'?'Land':'Shape';$('hl').textContent=S.mode==='2'?'Color':'Light and color';if(S.mode!=='2')slider(c0,S.mode==='w'?'Speed':'Flying speed',.1,6,()=>S.spd,v=>S.spd=v,{log:1});if(coarse&&S.mode!=='2')slider(c0,'Look sensitivity',.3,3,()=>store.look||.8,v=>store.look=v,{log:1});
  if(S.mode==='3'){const F=F3[S.f3],P=S.P[S.f3],L=S.L;
   select(b,'Colors',Object.keys(PAL3).map(k=>[k,k]),L.pal,v=>L.pal=v);slider(b,'Brightness',.3,4,()=>L.exp,v=>L.exp=v,{log:1});slider(b,'Fade distance',.02,20,()=>L.fade,v=>L.fade=v,{log:1});slider(b,'Lamp you carry',0,4,()=>L.lamp,v=>L.lamp=v);slider(b,'Sunlight',0,4,()=>L.sun,v=>L.sun=v);slider(b,'Sun direction',-180,180,()=>L.sy,v=>L.sy=v);slider(b,'Sun height',-85,85,()=>L.sh,v=>L.sh=v);slider(b,'Shadow in the cracks',0,2,()=>L.con,v=>L.con=v);slider(b,'Stone texture',0,1.5,()=>L.rough,v=>L.rough=v);
   slider(b,'Color variation',0,1,()=>L.vary,v=>L.vary=v);
@@ -824,7 +831,7 @@ function ui(){for(const[k,i]of[['3','t3'],['2','t2'],['w','tw']])$(i).setAttribu
   
   if(S.mode==='2'){src();c0.append(el('div',{className:'acts'},el('button',{textContent:'Turn this view into islands',onclick(){mark();S.mode='w';S.wc=copy(DEF.wc);S.foot=0;S.path=[];S.root={...S.v};blend=1;next=null;probe.fill(.2);ui();touch();keep()}})));
    const D=S.D;select(b,'Colors',Object.keys(PAL2).map(k=>[k,k]),D.pal,v=>D.pal=v);slider(b,'Color bands',.2,5,()=>D.cyc,v=>D.cyc=v,{log:1});slider(b,'Color shift',0,1,()=>D.shift,v=>D.shift=v);slider(b,'Edge shading',0,1,()=>D.lines,v=>D.lines=v);slider(b,'Detail',50,1500,()=>D.it,v=>D.it=v,{log:1,int:0})}
-  else{const Q=S.W;src();slider(c0,'Land height',.005,.4,()=>Q.hill,v=>Q.hill=v,{log:1});slider(c0,'Smoothness',0,1,()=>Q.soft,v=>Q.soft=v);slider(a,'Ruggedness',0,1,()=>Q.rug,v=>Q.rug=v);slider(a,'Sea level',-.03,.12,()=>Q.sea,v=>Q.sea=v);slider(a,'Width of thin strands',.001,.03,()=>Q.thick,v=>Q.thick=v);
+  else{const Q=S.W;src();slider(c0,'Land height',.01,.4,()=>Q.hill,v=>Q.hill=v,{step:.01});slider(c0,'Smoothness',0,1,()=>Q.soft,v=>Q.soft=v);slider(a,'Ruggedness',0,1,()=>Q.rug,v=>Q.rug=v);slider(a,'Sea level',-.03,.12,()=>Q.sea,v=>Q.sea=v);slider(a,'Width of thin strands',.001,.03,()=>Q.thick,v=>Q.thick=v);
    const c=el('input',{type:'checkbox',id:'flip',checked:Q.flip});c.onchange=()=>{mark();Q.flip=c.checked;touch();keep()};a.append(el('label',{className:'c'},c,'Swap land and water'));
    a.append(el('div',{className:'acts'},el('button',{textContent:'Pick another area on the 2D map',onclick(){mark();S.mode='2';ui();touch();keep()}})));
    select(b,'Colors',Object.keys(PALW).map(k=>[k,k]),Q.pal,v=>Q.pal=v);slider(b,'Brightness',.3,3,()=>Q.exp,v=>Q.exp=v,{log:1});slider(b,'Fade distance',.2,12,()=>Q.fade,v=>Q.fade=v,{log:1});slider(b,'Sun direction',-180,180,()=>Q.sy,v=>Q.sy=v);slider(b,'Sun height',2,85,()=>Q.sh,v=>Q.sh=v);slider(b,'Clouds',0,1,()=>Q.cloud,v=>Q.cloud=v);}}
@@ -868,7 +875,7 @@ let dl=null;const inViewer=!!window.claude?.use;if(inViewer){$('image').hidden=t
 $('image').onclick=()=>{show(n?acc:quick);cv.toBlob(async b=>{if(!b)return;const name='fractal.png';if(dl){try{await dl.save({filename:name,data:b})}catch{}}else{const a=el('a',{href:URL.createObjectURL(b),download:name});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}},'image/png')};
 /* ---------- start ---------- */
 const fx=window.fx={orb:orbit3,hold:false,move,fly:v=>{stick=[0,0];cruise=!!(v[0]||v[1])},rend:n=>MAXN=n,get S(){return S},apply,SC,step,home,stand,high,get ground(){return ground},get n(){return n},probe:()=>probe,size,touch,progs};
-function start(d){if(d?.S)S=clean(d.S);else if(store.last)S=clean(store.last);else S=clean({...copy(S),...SC[0].set(copy(S))});
+function start(d){if(d?.S)S=clean(d.S);else if(store.last)S=clean(store.last);else S=clean({...copy(S),...SC.find(q=>q.name==='Green mountains').set(copy(S))});
  if(!gl){say('This browser has WebGL 2 turned off, so the fractals cannot draw. Try a current Chrome, Safari or Firefox.');ui();return}
  gl.getExtension('EXT_color_buffer_float');gl.getExtension('EXT_color_buffer_half_float');par=gl.getExtension('KHR_parallel_shader_compile');vao=gl.createVertexArray();gl.bindVertexArray(vao);
  cv.addEventListener('webglcontextlost',e=>{e.preventDefault();fx.hold=true;say('The graphics chip restarted. Reload the page to continue.')});
